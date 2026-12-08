@@ -1,5 +1,5 @@
 /* Mail - auto update service worker (network-first) */
-var CACHE='mail-v16';
+var CACHE='mail-v18';
 var FILES=['./','index.html','vault.js','manifest.json','icon-192.png'];
 
 self.addEventListener('install',function(e){
@@ -14,17 +14,19 @@ self.addEventListener('activate',function(e){
   );
 });
 
-/* Hamesha pehle internet se naya file lo, net na ho to purani cache se kholo */
+/* Pehle cache se foran kholo (slow net par bhi tez), saath hi peeche se naya file le kar update kar do.
+   mqtt library bhi cache hoti hai taake net slow ho to app na ruke. */
 self.addEventListener('fetch',function(e){
-  var r=e.request;
-  if(r.method!=='GET'||r.url.indexOf(self.location.origin)!==0)return;
-  e.respondWith(
-    fetch(r,{cache:'no-store'}).then(function(res){
-      var cp=res.clone();
-      caches.open(CACHE).then(function(c){c.put(r,cp)}).catch(function(){});
-      return res;
-    }).catch(function(){return caches.match(r).then(function(m){return m||caches.match('index.html');});})
-  );
+  var r=e.request, u=r.url;
+  if(r.method!=='GET')return;
+  var own=u.indexOf(self.location.origin)===0, cdn=u.indexOf('https://cdn.jsdelivr.net/npm/mqtt@')===0;
+  if(!own&&!cdn)return;
+  e.respondWith(caches.open(CACHE).then(function(c){
+    return c.match(r).then(function(m){
+      var net=fetch(r,own?{cache:'no-store'}:undefined).then(function(res){ if(res&&(res.ok||res.type==='opaque'))c.put(r,res.clone()); return res; }).catch(function(){ return m||(own?c.match('index.html'):undefined); });
+      return m||net;
+    });
+  }));
 });
 
 /* ---------- BAND APP PAR PUSH (Cloudflare Worker se aata hai) ---------- */

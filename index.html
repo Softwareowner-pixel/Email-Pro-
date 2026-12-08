@@ -510,13 +510,12 @@ body{position:fixed;inset:0;width:100%}
 
 /* ===== animated/coloured messages: purane (non-glass) colour ===== */
 body .m.fx:not(.fx-glass),body .m.cc{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;border:0!important}
-body .m.fx:not(.fx-glass)::after,body .m.cc::after{display:none!important}
+body .m.cc:not(.fx)::after{display:none!important}
 body .m.fx:not(.cc):not(.fx-neon):not(.fx-glass){background:#fff!important}
 body .m.me.fx:not(.cc):not(.fx-neon):not(.fx-glass){background:#d9fdd3!important}
 body.dark .m.fx:not(.cc):not(.fx-neon):not(.fx-glass){background:#202c33!important}
 body.dark .m.me.fx:not(.cc):not(.fx-neon):not(.fx-glass){background:#005c4b!important}
 body .m.fx-neon{background:#0a0a1a!important}
-body .m.fx:not(.fx-glass){box-shadow:0 0 6px 1px var(--fc)}
 /* ===== chats list screen: header glass nahi, seedha purana bar ===== */
 body:not(:has(#chat[style*="flex"])) header{margin:0!important;border-radius:0!important;padding:8px 4px 8px 8px!important;padding-top:max(10px,env(safe-area-inset-top))!important;
  background:#008069!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important;border:0!important;overflow:visible}
@@ -526,6 +525,20 @@ body:not(:has(#chat[style*="flex"])) header button{background:none!important;box
 body:not(:has(#chat[style*="flex"])) header .hd b,body:not(:has(#chat[style*="flex"])) header .hd small{text-shadow:none}
 /* style preview: upar fix rahe, scroll ke saath na jaye */
 .fx-wrap .fx-pv{position:sticky;top:0;z-index:6;padding:8px 8px 14px;margin:0 -8px 4px;background:color-mix(in srgb,var(--g-p,#fff) 94%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 6px 8px -6px rgba(0,0,0,.25)}
+/* ===== SMOOTH: halka glass + GPU-friendly animations (slow phone/net par bhi) ===== */
+body .m,body .ds,body .enc,body .cl,body .rx{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+body .m::after{animation:none!important}
+header,#emp,#menu,.pill,#sq,#bar .bx{-webkit-backdrop-filter:blur(12px) saturate(160%)!important;backdrop-filter:blur(12px) saturate(160%)!important}
+body .m.fx:not(.fx-glass){animation:none}
+body .m.fx:not(.fx-glass)::after{display:block!important;content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:none!important;
+ box-shadow:0 0 14px 3px var(--fc);opacity:.35;will-change:opacity;animation:fxo 1.2s ease-in-out infinite alternate}
+body .m.fx-bolt::after{animation:fxo .35s steps(2) infinite alternate!important}
+body .m.fx-shake{animation:sk .6s ease-in-out infinite}
+body .m.fx-pulse{animation:pl2 1s ease-in-out infinite}
+@keyframes fxo{to{opacity:1}}
+@keyframes pl2{50%{transform:scale(1.05)}}
+.fxp i{will-change:transform,opacity}
+@media (prefers-reduced-motion:reduce){body .m.fx::after,.fxp i{animation:none!important}}
 </style>
 </head>
 <body>
@@ -1321,7 +1334,7 @@ function MultiMqtt(id){
   self.reconnect=function(){ cons.forEach(function(c){ if(!c.connected){ try{ c.reconnect(); }catch(e){} } }); };
   self.stream={destroy:function(){ cons.forEach(function(c){ try{ c.stream.destroy(); }catch(e){ try{ c.reconnect(); }catch(_){} } }); }};
   BROKERS.forEach(function(url){
-    var c=mqtt.connect(url,{reconnectPeriod:2000,connectTimeout:10000,keepalive:20,resubscribe:true,clean:false,clientId:id});
+    var c=mqtt.connect(url,{reconnectPeriod:1000,connectTimeout:6000,keepalive:8,resubscribe:true,clean:false,clientId:id});
     cons.push(c);
     c.on('connect',function(){ emit('connect'); flush(); });
     c.on('reconnect',function(){ if(!any())emit('reconnect'); });
@@ -2001,6 +2014,14 @@ document.addEventListener('visibilitychange',function(){
 window.addEventListener('online',function(){ kickConn(true); });
 window.addEventListener('focus',function(){ if(client&&!client.connected)kickConn(false); });
 setInterval(function(){ if(client&&!client.connected&&!document.hidden)kickConn(false); },8000);
+/* weak wifi watchdog: 5 sec se zyada reconnecting rahe to socket zabardasti tod kar naya bana do (half-open socket atak jata hai) */
+var downSince=0;
+setInterval(function(){
+  if(!client)return;
+  if(client.connected){ downSince=0; return; }
+  if(!downSince){ downSince=Date.now(); return; }
+  if(Date.now()-downSince>5000){ downSince=Date.now(); try{ client.stream.destroy(); }catch(e){} try{ client.reconnect(); }catch(e){} }
+},2000);
 
 /* ---------- screen on rakho (optional) ---------- */
 var wl=null;
