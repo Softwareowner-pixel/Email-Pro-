@@ -1,5 +1,5 @@
 /* Mail - auto update service worker (network-first) */
-var CACHE='mail-v4';
+var CACHE='mail-v7';
 var FILES=['./','index.html','manifest.json','icon-192.png'];
 
 self.addEventListener('install',function(e){
