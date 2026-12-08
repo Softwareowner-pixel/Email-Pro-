@@ -36,7 +36,7 @@ function gallery(code){
     return crypto.subtle.deriveKey({name:'PBKDF2',salt:enc.encode('mail-gal-v1'),iterations:150000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   }).then(function(k){ key=k; return sha('topic|'+code); }).then(function(t){
     root='dcgal-v1/'+t.slice(0,32)+'/'; try{ dbPut('galkey',{key:key,root:root}); }catch(e){}
-    dbGet('gal',function(old){ if(box!==mine)return; items=old||{}; Object.keys(items).forEach(draw); BR.forEach(connect); });
+    dbGet('gal',function(old){ if(box!==mine)return; items=old||{}; Object.keys(items).forEach(draw); BR.forEach(connect); flushPending(); });
   });
 }
 function connect(url){
@@ -93,46 +93,51 @@ document.addEventListener('visibilitychange',function(){ if(document.hidden&&Dat
 /* chat ki image -> phone gallery + group gallery */
 function toast(t){ var d=el(document.body,'div','position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:99999;background:#323232;color:#fff;padding:10px 16px;border-radius:8px;font:14px system-ui,sans-serif;max-width:80%;text-align:center',t); setTimeout(function(){d.remove()},2600); }
 function getKey(cb){
-  function fin(o){ cb(o); }
-  if(window._vsk)return fin(window._vsk);
-  dbGet('galkey',function(o){
-    if(o&&o.key&&o.root){ window._vsk=o; return fin(o); }
-    var c=prompt('Gallery ka code likho (sirf pehli baar)'); if(!c)return cb(null);
-    c=c.trim();
-    sha(c).then(function(x){ if(x!==H2){ toast('Code galat hai'); return cb(null); }
-      crypto.subtle.importKey('raw',enc.encode(c),'PBKDF2',false,['deriveKey']).then(function(m){
-        return crypto.subtle.deriveKey({name:'PBKDF2',salt:enc.encode('mail-gal-v1'),iterations:150000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-      }).then(function(k){ return sha('topic|'+c).then(function(t){ var o={key:k,root:'dcgal-v1/'+t.slice(0,32)+'/'}; window._vsk=o; try{dbPut('galkey',o);}catch(e){} cb(o); }); });
+  if(window._vsk)return cb(window._vsk);
+  dbGet('galkey',function(o){ if(o&&o.key&&o.root){ window._vsk=o; return cb(o); } cb(null); });
+}
+function encImg(src,k,cb){
+  var im=new Image();
+  im.onerror=function(){ cb(null); };
+  im.onload=function(){
+    var s=Math.min(1,1280/Math.max(im.width,im.height)), cv=document.createElement('canvas');
+    cv.width=im.width*s; cv.height=im.height*s; cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+    var data=cv.toDataURL('image/jpeg',0.75); if(data.length>700000)data=cv.toDataURL('image/jpeg',0.5);
+    var iv=crypto.getRandomValues(new Uint8Array(12));
+    crypto.subtle.encrypt({name:'AES-GCM',iv:iv},k,enc.encode(data)).then(function(ct){
+      var b=new Uint8Array(12+ct.byteLength), s2='', i; b.set(iv); b.set(new Uint8Array(ct),12);
+      for(i=0;i<b.length;i++)s2+=String.fromCharCode(b[i]);
+      cb(btoa(s2),data);
     });
+  };
+  im.src=src;
+}
+function flushPending(){
+  dbGet('galpend',function(list){
+    if(!list||!list.length||!key)return;
+    dbPut('galpend',[]);
+    list.forEach(function(src,n){ encImg(src,key,function(v,data){ if(!v)return; var id=Date.now().toString(36)+n.toString(36)+Math.floor(Math.random()*1296).toString(36); urls[id]=data; put(id,v); }); });
   });
 }
 window.vaultSaveImg=function(src){
   var id=Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36);
   save(src,id);                                   /* phone gallery/downloads */
   getKey(function(o){
-    if(!o)return toast('Phone mein save hui');
-    var im=new Image();
-    im.onerror=function(){ toast('Phone mein save hui'); };
-    im.onload=function(){
-      var s=Math.min(1,1280/Math.max(im.width,im.height)), cv=document.createElement('canvas');
-      cv.width=im.width*s; cv.height=im.height*s; cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
-      var data=cv.toDataURL('image/jpeg',0.75); if(data.length>700000)data=cv.toDataURL('image/jpeg',0.5);
-      var iv=crypto.getRandomValues(new Uint8Array(12));
-      crypto.subtle.encrypt({name:'AES-GCM',iv:iv},o.key,enc.encode(data)).then(function(ct){
-        var b=new Uint8Array(12+ct.byteLength), s2='', i; b.set(iv); b.set(new Uint8Array(ct),12);
-        for(i=0;i<b.length;i++)s2+=String.fromCharCode(b[i]);
-        var v=btoa(s2);
-        dbGet('gal',function(old){ old=old||{}; old[id]=v; dbPut('gal',old); });
-        var n=0; BR.forEach(function(u){
-          var c=mqtt.connect(u,{reconnectPeriod:0,connectTimeout:8000});
-          c.on('connect',function(){ c.publish(o.root+id,v,{qos:1,retain:true},function(){ n++; setTimeout(function(){c.end(true)},300); }); });
-          c.on('error',function(){ try{c.end(true)}catch(e){} });
-          setTimeout(function(){ try{c.end(true)}catch(e){} },12000);
-        });
-        toast('Phone aur app gallery dono mein save ho gayi');
+    if(!o){   /* key abhi nahi bani: queue, gallery khulte hi apne aap add ho jayegi */
+      dbGet('galpend',function(l){ l=l||[]; l.push(src); dbPut('galpend',l); toast('Phone mein save ho gayi. App gallery mein agli dafa gallery kholne par apne aap aa jayegi'); });
+      return;
+    }
+    encImg(src,o.key,function(v){
+      if(!v)return toast('Phone mein save ho gayi');
+      dbGet('gal',function(old){ old=old||{}; old[id]=v; dbPut('gal',old); });
+      BR.forEach(function(u){
+        var c=mqtt.connect(u,{reconnectPeriod:0,connectTimeout:8000});
+        c.on('connect',function(){ c.publish(o.root+id,v,{qos:1,retain:true},function(){ setTimeout(function(){c.end(true)},300); }); });
+        c.on('error',function(){ try{c.end(true)}catch(e){} });
+        setTimeout(function(){ try{c.end(true)}catch(e){} },12000);
       });
-    };
-    im.src=src;
+      toast('Phone aur app gallery dono mein save ho gayi');
+    });
   });
 };
 window.vaultGate=function(v,other,opened){ sha(v).then(function(x){ if(x===H1)opened(); else other(); }); };
