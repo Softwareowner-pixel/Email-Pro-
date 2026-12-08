@@ -440,13 +440,13 @@ header button{display:flex;align-items:center;justify-content:center;color:#fff}
 #sb{background:transparent!important;padding:4px 14px 2px}
 #sq{border-radius:20px!important;padding:10px 16px!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 2px 10px rgba(0,0,0,.06)}
 /* bubbles */
-.m{border-radius:20px!important;padding:7px 12px 5px!important;
- box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 2px 8px rgba(11,20,26,.10)!important}
+.m{border-radius:20px!important;padding:7px 12px 5px!important}
+.m:not(.fx){box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 2px 8px rgba(11,20,26,.10)!important}
 .m.me{border-bottom-right-radius:7px!important}
 .m:not(.me){border-bottom-left-radius:7px!important}
 .m.first::before{display:none!important}
 .m.first:not(.me),.m.first.me{border-top-left-radius:20px!important;border-top-right-radius:20px!important}
-body.dark .m{box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 2px 8px rgba(0,0,0,.28)!important}
+body.dark .m:not(.fx){box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 2px 8px rgba(0,0,0,.28)!important}
 .m.stk{box-shadow:none!important;-webkit-backdrop-filter:none;backdrop-filter:none}
 .mi{border-radius:14px}
 .ds,.enc,.cl,.rx{border-radius:16px!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 1px 6px rgba(0,0,0,.08)!important}
@@ -507,6 +507,25 @@ body{position:fixed;inset:0;width:100%}
 .m.pop{animation:popIn .34s cubic-bezier(.2,1.3,.4,1) both;transform-origin:left bottom}
 .m.me.pop{transform-origin:right bottom}
 @keyframes popIn{0%{opacity:0;transform:translateY(18px) scale(.82)}100%{opacity:1;transform:none}}
+
+/* ===== animated/coloured messages: purane (non-glass) colour ===== */
+body .m.fx:not(.fx-glass),body .m.cc{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;border:0!important}
+body .m.fx:not(.fx-glass)::after,body .m.cc::after{display:none!important}
+body .m.fx:not(.cc):not(.fx-neon):not(.fx-glass){background:#fff!important}
+body .m.me.fx:not(.cc):not(.fx-neon):not(.fx-glass){background:#d9fdd3!important}
+body.dark .m.fx:not(.cc):not(.fx-neon):not(.fx-glass){background:#202c33!important}
+body.dark .m.me.fx:not(.cc):not(.fx-neon):not(.fx-glass){background:#005c4b!important}
+body .m.fx-neon{background:#0a0a1a!important}
+body .m.fx:not(.fx-glass){box-shadow:0 0 6px 1px var(--fc)}
+/* ===== chats list screen: header glass nahi, seedha purana bar ===== */
+body:not(:has(#chat[style*="flex"])) header{margin:0!important;border-radius:0!important;padding:8px 4px 8px 8px!important;padding-top:max(10px,env(safe-area-inset-top))!important;
+ background:#008069!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:none!important;border:0!important;overflow:visible}
+body.dark:not(:has(#chat[style*="flex"])) header{background:#202c33!important}
+body:not(:has(#chat[style*="flex"])) header::after{display:none!important}
+body:not(:has(#chat[style*="flex"])) header button{background:none!important;box-shadow:none!important}
+body:not(:has(#chat[style*="flex"])) header .hd b,body:not(:has(#chat[style*="flex"])) header .hd small{text-shadow:none}
+/* style preview: upar fix rahe, scroll ke saath na jaye */
+.fx-wrap .fx-pv{position:sticky;top:0;z-index:6;padding:8px 8px 14px;margin:0 -8px 4px;background:color-mix(in srgb,var(--g-p,#fff) 94%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 6px 8px -6px rgba(0,0,0,.25)}
 </style>
 </head>
 <body>
@@ -2538,7 +2557,7 @@ function fxLum(h){ var n=parseInt(h.slice(1),16); return (.299*(n>>16)+.587*(n>>
 function fxApply(el,f){
   f=fxClean(f); if(!f)return;
   el.classList.add('ty-'+f.t);
-  if(f.c){ el.style.background=f.c; el.style.color=fxLum(f.c)>.6?'#111':'#fff'; el.classList.add('cc'); }
+  if(f.c){ el.style.setProperty('background',f.c,'important'); el.style.color=fxLum(f.c)>.6?'#111':'#fff'; el.classList.add('cc'); }
   if(f.e==='none')return;
   el.classList.add('fx','fx-'+f.e);
   var P=FXP[f.e]; if(!P)return;
