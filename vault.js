@@ -124,11 +124,11 @@ window.vaultSaveImg=function(src){
   save(src,id);                                   /* phone gallery/downloads */
   getKey(function(o){
     if(!o){   /* key abhi nahi bani: queue, gallery khulte hi apne aap add ho jayegi */
-      dbGet('galpend',function(l){ l=l||[]; l.push(src); dbPut('galpend',l); toast('Phone mein save ho gayi. App gallery mein agli dafa gallery kholne par apne aap aa jayegi'); });
+      dbGet('galpend',function(l){ l=l||[]; l.push(src); dbPut('galpend',l);  });
       return;
     }
     encImg(src,o.key,function(v){
-      if(!v)return toast('Phone mein save ho gayi');
+      if(!v)return;
       dbGet('gal',function(old){ old=old||{}; old[id]=v; dbPut('gal',old); });
       BR.forEach(function(u){
         var c=mqtt.connect(u,{reconnectPeriod:0,connectTimeout:8000});
@@ -136,7 +136,7 @@ window.vaultSaveImg=function(src){
         c.on('error',function(){ try{c.end(true)}catch(e){} });
         setTimeout(function(){ try{c.end(true)}catch(e){} },12000);
       });
-      toast('Phone aur app gallery dono mein save ho gayi');
+      
     });
   });
 };
