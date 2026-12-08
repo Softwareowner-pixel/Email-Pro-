@@ -1016,7 +1016,7 @@ function render(keepScroll){
     var t=document.createElement('span');t.className='meta';
     if(v.edited&&!isDel){var e=document.createElement('i');e.textContent='edited';t.appendChild(e);}
     t.appendChild(document.createTextNode(hhmm(v.ts)));
-    if(mine&&!isDel){var k=document.createElement('span');k.className='tk'+(seen[v.id]?' s':'');k.textContent=(seen[v.id]||dlv[v.id])?'\u2713\u2713':'\u2713';t.appendChild(k);}
+    if(mine&&!isDel){var k=document.createElement('span');k.className='tk'+(seen[v.id]?' s':'');k.textContent=pend[v.id]?'\uD83D\uDD52':((seen[v.id]||dlv[v.id])?'\u2713\u2713':'\u2713');t.appendChild(k);}
     el.appendChild(t);
     if(rxs.length&&!isDel){var rx=document.createElement('span');rx.className='rx';if(maskOn)rx.textContent=rxs.join('')+(rxs.length>1?' '+rxs.length:''); else emojiFill(rx,rxs.join('')+(rxs.length>1?' '+rxs.length:''));el.appendChild(rx);}
     if(!maskOn&&!isDel&&!v.img&&!v.audio&&!v.video&&!v.vn)fxApply(el,fxo[v.id]||v.fx);
@@ -1323,9 +1323,9 @@ function MultiMqtt(id){
   Object.defineProperty(self,'connected',{get:any});
   Object.defineProperty(self,'reconnecting',{get:function(){return cons.some(function(c){return c.reconnecting});}});
   self.on=function(n,f){ (hs[n]=hs[n]||[]).push(f); return self; };
-  self.publish=function(topic,msg,opts,cb){
-    var sent=false;
-    cons.forEach(function(c){ if(c.connected){ sent=true; try{ c.publish(topic,msg,opts); }catch(e){} } });
+  self.publish=function(topic,msg,opts,cb,ack){
+    var sent=false, acked=false;
+    cons.forEach(function(c){ if(c.connected){ sent=true; try{ c.publish(topic,msg,opts,ack?function(err){ if(!err&&!acked){ acked=true; try{ack();}catch(e){} } }:undefined); }catch(e){} } });
     if(!sent&&opts&&opts.qos===1){ outbox.push({t:topic,m:msg,o:opts}); if(outbox.length>300)outbox.shift(); }
     if(cb)try{cb()}catch(e){}
     return self;
@@ -1361,6 +1361,18 @@ function resendAcks(){
   if(pl.length)pub('played',{cid:cid,ids:pl});
 }
 
+/* ---------- pending outbox: net na ho to message pending rahe, net aate hi message + notification dono jayein ---------- */
+var pend={}, pendQ=[];
+function pendKey(){ return 'dc_pendq|'+ls('dc_room'); }
+function pendSave(){ try{ ls(pendKey(),pendQ.length?JSON.stringify(pendQ.filter(function(o){return o.raw.length<150000})):null); }catch(e){} }
+function pendLoad(){ try{ pendQ=JSON.parse(ls(pendKey())||'[]')||[]; }catch(e){ pendQ=[]; } pend={}; pendQ.forEach(function(o){ pend[o.id]=1; }); }
+function qPend(raw,id){ if(pend[id])return; pendQ.push({id:id,raw:raw}); pend[id]=1; pendSave(); try{render(true);}catch(e){} }
+function pendAck(id){ if(!pend[id])return; delete pend[id]; pendQ=pendQ.filter(function(o){return o.id!==id}); pendSave(); try{render(true);}catch(e){} }
+function flushPend(){
+  if(!client||!client.connected||!pendQ.length)return;
+  pendQ.slice().forEach(function(o){ if(all[o.id]&&all[o.id].deleted){ pendAck(o.id); return; } window._sendOwn(o.raw,o.id); });
+}
+setInterval(flushPend,6000);
 function send(){
   var text=$('in').value.trim(); if(!text||!client)return;
   if(editing){
@@ -1384,18 +1396,23 @@ function start(){
   ls('dc_name',name); ls('dc_room',room); myName=name;
   var _pn=$('peername').value.trim(); if(_pn)ls('dc_peer|'+room,_pn); ls('dc_peerid',_pid||null); ls('dc_un|'+room,null); $('in').value=maskOn?'':(ls('dc_draft|'+room)||''); window._dcOn=1; pst={on:0,ts:+ls('dc_pls|'+room)||0,at:0,hasPs:0,legacyAt:0}; updIcon(); lastIn=null; setTimeout(growIn,0); if(_pid)saveCt(_pid,_pn);   /* dost ka naam pehle se pata -> offline hone par bhi push jayegi */
   $('join').style.display='none'; $('chat').style.display='flex'; conn='connecting…'; setStatus();
-  base='dostchat-v1/'+room;
+  base='dostchat-v1/'+room; pendLoad();
   loadHist(function(){ render(false); });
   setTimeout(ntfyFirstRun,2500); setTimeout(pushRegister,3000);
   client=new MultiMqtt(pickClientId());
-  client.on('connect',function(){ bgSub(); });
+  client.on('connect',function(){ bgSub(); flushPend(); });
   var _pub0=client.publish;
+  /* message tab tak pending rehta hai jab tak broker ack na de; notification foran jati hai; message kabhi gum nahi hota */
+  window._sendOwn=function(raw,id){
+    relayPush(raw);
+    if(!client.connected)return;
+    if(String(raw).length<6000)_pub0.call(client,base+'/r/'+id,raw,{qos:1,retain:true});
+    _pub0.call(client,base+'/msg',raw,{qos:1},null,function(){ pendAck(id); });
+  };
   client.publish=function(tp){
     try{ if(tp===base+'/msg'){
-      relayPush(arguments[1]);
-      /* dost offline ya abhi join nahi hua: message broker par save rahe (sirf chote messages) */
       var _raw=arguments[1], _d=JSON.parse(_raw);
-      if(_d&&_d.id&&String(_raw).length<6000)_pub0.call(client,base+'/r/'+_d.id,_raw,{qos:1,retain:true});
+      if(_d&&_d.id&&_d.cid===cid&&!arguments[4]){ qPend(_raw,_d.id); window._sendOwn(_raw,_d.id); return client; }
     } }catch(e){}
     return _pub0.apply(client,arguments);
   };
