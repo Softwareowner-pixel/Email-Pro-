@@ -539,6 +539,20 @@ body .m.fx-pulse{animation:pl2 1s ease-in-out infinite}
 @keyframes pl2{50%{transform:scale(1.05)}}
 .fxp i{will-change:transform,opacity}
 @media (prefers-reduced-motion:reduce){body .m.fx::after,.fxp i{animation:none!important}}
+
+/* ===== v19 fixes ===== */
+/* 1) chat ke left side wali line: gradient layers offset ho kar repeat ho rahe the (seam). Ab no-repeat + offset 0 */
+body:not([data-th]) #msgs,body.dark:not([data-th]) #msgs{background-position:0 0,0 0,0 0,13px 13px!important;background-repeat:no-repeat,no-repeat,no-repeat,repeat!important}
+/* 2) header thoda compact, last seen poora dikhe (zarurat par 2 line) */
+header{gap:2px!important}
+#backb{width:30px!important;margin-right:-2px}
+header .av{width:34px;height:34px;margin:0 3px 0 0;font-size:16px}
+#vcall,#acall,#emob,#clrb,#more{width:34px!important;height:34px!important;margin-left:0!important}
+.hd b{line-height:1.25}
+.hd small{height:auto;min-height:15px;line-height:13px;padding:1px 0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+/* 3) full screen photo par save button */
+#iv #ivs{position:absolute;right:14px;top:max(14px,env(safe-area-inset-top));width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.2);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;z-index:2}
+#iv #ivs:active{background:rgba(255,255,255,.4)}
 </style>
 </head>
 <body>
@@ -582,7 +596,7 @@ body .m.fx-pulse{animation:pl2 1s ease-in-out infinite}
 
 <div id="menu"></div>
 <div id="setp"></div>
-<div id="iv"><img alt=""></div>
+<div id="iv"><img alt=""><button id="ivs" type="button" aria-label="Save"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button></div>
 
 <div id="mail">
   <!-- inbox list -->
@@ -2648,6 +2662,8 @@ $('fi').onchange=function(){
   img.src=u;
 };
 $('iv').onclick=function(){this.style.display='none'};
+$('ivs').onclick=function(e){ e.stopPropagation(); var im=$('iv').firstElementChild; if(im&&im.src&&window.vaultSaveImg)window.vaultSaveImg(im.src); };
+['touchstart','touchend','mousedown'].forEach(function(ev){ $('ivs').addEventListener(ev,function(e){e.stopPropagation();}); });
 function applyDark(){ var t=thApply(), on=t?!!t[2]:ls('dc_dark')==='1'; document.body.classList.toggle('dark',on); document.querySelector('meta[name=theme-color]').content=t?t[3]:(on?'#202c33':'#008069'); }
 if(!ls('dc_dark'))ls('dc_dark',(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'1':'0');
 
