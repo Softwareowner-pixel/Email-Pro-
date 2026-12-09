@@ -21,7 +21,7 @@ function map(){
   var h=screen(); h.style.cssText='display:flex;gap:6px;padding:8px 10px;align-items:center;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.2);position:relative;z-index:2';
   var b=el(h,'button','border:0;background:none;padding:6px;display:flex;cursor:pointer'); b.innerHTML=SB; b.setAttribute('aria-label','Back'); b.onclick=closeUI;
   var w=el(h,'div','flex:1;min-width:0;display:flex;align-items:center;background:#f1f3f4;border-radius:24px;padding:0 6px 0 16px');
-  var q=el(w,'input','flex:1;min-width:0;border:0;outline:0;background:transparent;-webkit-appearance:none;padding:11px 0;font-size:16px;color:#202124'); q.type='search'; q.placeholder='Search Google Maps'; q.autocomplete='off'; q.autocapitalize='off'; q.spellcheck=false;
+  var q=el(w,'input','flex:1;min-width:0;border:0;outline:0;background:transparent;-webkit-appearance:none;padding:11px 0;font-size:16px;color:#202124'); q.type='search'; q.placeholder='Search Google Maps'; q.autocomplete='off'; q.autocapitalize='off'; q.spellcheck=false; q.setAttribute('autocorrect','off'); q.setAttribute('data-lpignore','true'); q.setAttribute('data-1p-ignore','true'); q.setAttribute('data-bwignore','true'); q.setAttribute('data-form-type','other');
   var g=el(w,'button','border:0;background:none;padding:8px;display:flex;cursor:pointer'); g.innerHTML=SS; g.setAttribute('aria-label','Search');
   var f=el(box,'iframe','flex:1;border:0;width:100%');
   function show(t){ f.src='https://maps.google.com/maps?output=embed&hl=en&q='+encodeURIComponent(t); }
