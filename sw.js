@@ -1,5 +1,5 @@
 /* Mail - auto update service worker (network-first) */
-var CACHE='mail-v24';
+var CACHE='mail-v28';
 var FILES=['./','index.html','vault.js','manifest.json','icon-192.png'];
 
 self.addEventListener('install',function(e){
