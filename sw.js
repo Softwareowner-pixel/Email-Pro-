@@ -1,6 +1,6 @@
 /* Mail - auto update service worker (network-first) */
-var CACHE='mail-v36';
-var FILES=['./','index.html','vault.js','game.js','game.html','manifest.json','icon-192.png'];
+var CACHE='mail-v39';
+var FILES=['./','index.html','vault.js','game.js','extra.js','game.html','games.html','xo.html','manifest.json','icon-192.png'];
 
 self.addEventListener('install',function(e){
   self.skipWaiting();

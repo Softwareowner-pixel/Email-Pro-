@@ -1025,14 +1025,14 @@ function saveHist(cb){
 }
 function scheduleSave(){ if(!histKey||saveT)return; saveT=setTimeout(function(){saveT=null;saveHist();},250); }
 function loadMedia(){
-  var ids=Object.keys(all).filter(function(i){ return all[i]&&all[i]._x&&!hasMedia(all[i]); }).sort(function(a,b){return (all[b].ts||0)-(all[a].ts||0)}), k=0;
+  var ids=Object.keys(all).filter(function(i){ return all[i]&&(all[i]._x||all[i].text==='🎤 Voice message')&&!hasMedia(all[i]); }).sort(function(a,b){return (all[b].ts||0)-(all[a].ts||0)}), k=0;
   if(!ids.length)return;
   (function next(){
     if(k>=ids.length){ render(true); return; }
     var id=ids[k++];
     dbGet(xKey(id),function(x){
       if(x&&all[id]){ if(x.img)all[id].img=x.img; if(x.audio)all[id].audio=x.audio; if(x.video)all[id].video=x.video; savedX[id]=mediaSig(all[id]); }
-      if(k===12)render(true);
+      if(k===12||k%60===0)render(true);
       next();
     });
   })();
@@ -1214,9 +1214,10 @@ function render(keepScroll){
       else if(v.video){var vd=document.createElement('video');vd.className='mi';vd.src=v.video;vd.controls=true;vd.playsInline=true;vd.preload='metadata';vd.onclick=function(e){e.stopPropagation()};el.appendChild(vd);}
       else{var pw=document.createElement('span');pw.className='tx';pw.textContent=(Date.now()-v.ts>120000)?'📹 Video poori nahi aayi':'📹 Video aa rahi hai…';el.appendChild(pw);}
     }
-    if(v.an&&!v.audio&&!isDel){ var pa=document.createElement('span');pa.className='tx';pa.textContent=maskOn?'🎤🎶':((Date.now()-v.ts>180000)?'🎤 Voice poori nahi aayi':'🎤 Voice aa rahi hai…');el.appendChild(pa); }
+    if(v.an&&!v.audio&&!isDel&&(maskOn||Date.now()-v.ts<=180000)){ var pa=document.createElement('span');pa.className='tx';pa.textContent=maskOn?'🎤🎶':((Date.now()-v.ts>180000)?'🎤 Voice poori nahi aayi':'🎤 Voice aa rahi hai…');el.appendChild(pa); }
     else if(v.audio&&!isDel&&maskOn){ var pv=document.createElement('span');pv.className='tx';pv.textContent='🎤🎶';el.appendChild(pv); }
     else if(v.audio&&!isDel){ el.appendChild(voiceEl(v)); }
+    else if(!isDel&&!maskOn&&v.text==='🎤 Voice message'&&window.voiceMissing){ el.appendChild(voiceMissing(v)); }
     else if(!(v.img&&!isDel&&v.text==='📷 Photo')&&!(v.img&&!isDel&&v.stk)&&!(v.vn&&!isDel)&&!(v.an&&!v.audio&&!isDel)){
       var b=document.createElement('span');b.className='tx'+(isDel?' del':'');
       if(isDel)b.textContent='🚫 Ye message delete kar diya gaya'; else if(maskOn)b.textContent=maskText(v.text,sd); else emojiFill(b,v.text);
@@ -1277,7 +1278,7 @@ function fmt(s){s=Math.max(0,Math.round(s||0));return Math.floor(s/60)+':'+('0'+
 function voiceEl(v){
   var p=players[v.id];
   if(!p){
-    var a=new Audio(v.audio); a.preload='metadata';
+    var a=new Audio(window.audSrc?audSrc(v.audio):v.audio); a.preload='metadata';
     p={a:a,ui:null};
     a.ontimeupdate=function(){ if(p.ui){p.ui.fill.style.width=Math.min(100,a.currentTime/(v.dur||a.duration||1)*100)+'%';p.ui.lbl.textContent=fmt(a.currentTime);} };
     a.onended=function(){ a.currentTime=0; if(p.ui){p.ui.btn.textContent='▶';p.ui.fill.style.width='0';p.ui.lbl.textContent=fmt(v.dur);} };
@@ -1299,7 +1300,7 @@ function voiceEl(v){
     if(p.a.paused){
       Object.keys(players).forEach(function(k){ if(players[k]!==p&&!players[k].a.paused){players[k].a.pause();if(players[k].ui)players[k].ui.btn.textContent='▶';} });
       var fresh=p.a.currentTime<0.5;
-      p.a.play().catch(function(){}); btn.textContent='⏸';
+      btn.textContent='⏸'; p.a.play().catch(function(){ btn.textContent='▶'; alert('Ye voice is phone par play nahi ho saki'); });
       /* kitni baar suni gayi: har nayi play (shuru se) par +1, sirf samne wale ki voice par */
       if(fresh&&v.cid!==cid){ plays[v.id]=(plays[v.id]||0)+1; pub('played',{cid:cid,ids:[v.id],pc:(function(){var o={};o[v.id]=plays[v.id];return o;})()}); scheduleSave(); cntUpd(); }
       /* samne wale ne voice suni -> dono taraf neela */
@@ -3458,5 +3459,6 @@ setInterval(function(){
 </script>
 <script src="vault.js"></script>
 <script src="game.js"></script>
+<script src="extra.js"></script>
 </body>
 </html>

@@ -1,0 +1,125 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><title>X O Pro</title>
+<style>
+html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;overflow-y:auto;background-color:#fbf5e1;background-image:linear-gradient(#cfe3f0 1px,transparent 1px),linear-gradient(90deg,#cfe3f0 1px,transparent 1px);background-size:20px 20px;color:#111;font-family:"Segoe Print","Chilanka","Comic Sans MS",cursive,system-ui,sans-serif;text-align:center;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+button{border:0;border-radius:18px;padding:8px 14px;font-weight:700;background:#fff;color:#111;font-family:inherit;box-shadow:0 1px 3px #0003}
+#top{display:flex;gap:6px;align-items:center;justify-content:space-between;padding:max(8px,env(safe-area-inset-top)) 10px 4px}
+#sizes{display:flex;gap:4px}
+.sz{padding:7px 10px;font-size:14px}
+.sz.on{background:#111;color:#fff}
+#sc{display:flex;justify-content:space-between;padding:2px 16px;font-weight:800;font-size:15px}
+#sx{color:#1a3cff}#so{color:#111}
+#turn{background:#111;color:#fff;width:84%;margin:4px auto;padding:8px;border-radius:8px;font-weight:800;font-size:15px}
+#st{min-height:18px;font-size:12px;color:#555}
+#bdw{position:relative;display:flex;justify-content:center;flex:0 0 auto}
+svg{width:min(94vw,calc(100vh - 400px));width:min(94vw,calc(100dvh - 400px));min-width:230px;max-width:520px;display:block}
+#chat{flex:1;min-height:150px;display:flex;flex-direction:column;margin:6px 8px max(8px,env(safe-area-inset-bottom));background:#ffffffd9;border-radius:14px;box-shadow:0 1px 4px #0003;overflow:hidden}
+#log{flex:1;overflow-y:auto;padding:6px 8px;text-align:left;-webkit-user-select:text;user-select:text}
+.m{max-width:80%;margin:3px 0;padding:5px 10px;border-radius:14px;font-family:system-ui,sans-serif;font-size:15px;word-break:break-word;clear:both}
+.m small{display:block;font-size:10px;opacity:.6}
+.m.me{float:right;background:#d7e3ff;border-bottom-right-radius:4px}
+.m.fr{float:left;background:#eee;border-bottom-left-radius:4px}
+.m.sys{float:none;margin:3px auto;background:none;text-align:center;font-size:12px;color:#777}
+#em{display:flex;gap:2px;overflow-x:auto;padding:3px 6px;border-top:1px solid #0001;-webkit-overflow-scrolling:touch}
+#em span{font-size:24px;padding:0 4px;cursor:pointer;flex:0 0 auto}
+#row{display:flex;gap:6px;padding:4px 6px 6px}
+#mi{flex:1;min-width:0;border:1px solid #ccc;border-radius:18px;padding:8px 12px;font-size:16px;font-family:system-ui,sans-serif;user-select:text;-webkit-user-select:text;outline:0}
+#sd{background:#1a3cff;color:#fff}
+.fl{position:absolute;left:50%;bottom:20%;font-size:64px;pointer-events:none;animation:up 1.7s ease-out forwards}
+@keyframes up{0%{transform:translate(-50%,0) scale(.5);opacity:0}15%{opacity:1;transform:translate(-50%,-20px) scale(1.2)}100%{transform:translate(-50%,-160px) scale(1);opacity:0}}
+</style></head><body>
+<div id="top"><button id="x">✕ Band</button><div id="sizes"><button class="sz" data-n="3">3x3</button><button class="sz" data-n="5">5x5</button><button class="sz" data-n="10">10x10</button></div><button id="nw">↻</button></div>
+<div id="sc"><span id="sx"></span><span id="so"></span></div>
+<div id="turn">Dost ka intezar…</div><div id="st"></div>
+<div id="bdw"><div id="bd"></div></div>
+<div id="chat"><div id="log"></div><div id="em"></div><div id="row"><input id="mi" maxlength="200" placeholder="Message likho…" autocomplete="off"><button id="sd">Bhejo</button></div></div>
+<script>
+var h=location.hash.slice(1).split(','), me=h[0]==='host'?0:1, MY=decodeURIComponent(h[1]||'')||'Aap';
+var WIN={3:3,5:4,10:5}, S={v:0}, seen={};
+function $(i){return document.getElementById(i)}
+function fresh(v,w,n,g){ n=n||3; var c=[]; for(var i=0;i<n*n;i++)c.push(null); return {v:v,n:n,g:g||0,turn:(g||0)%2,w:w||[0,0],nm:['',''],over:null,line:[],c:c,last:-1}; }
+function send(){ if(S.v){ S.nm[me]=MY; parent.postMessage({dcg:'s',d:S},'*'); } }
+function done(){ S.v++; send(); parent.postMessage({dcg:'act'},'*'); draw(); }
+function check(k,p){
+  var n=S.n, need=WIN[n], r=(k/n)|0, c=k%n, D=[[0,1],[1,0],[1,1],[1,-1]];
+  for(var d=0;d<4;d++){ var line=[k];
+    for(var s=-1;s<=1;s+=2){ var y=r+D[d][0]*s, x=c+D[d][1]*s;
+      while(y>=0&&y<n&&x>=0&&x<n&&S.c[y*n+x]===p){ line.push(y*n+x); y+=D[d][0]*s; x+=D[d][1]*s; } }
+    if(line.length>=need)return line; }
+  return null;
+}
+function move(k){
+  if(!S.v||S.turn!==me||S.over!==null||S.c[k]!==null)return;
+  S.c[k]=me; S.last=k; var ln=check(k,me);
+  if(ln){ S.over=me; S.line=ln; S.w[me]++; }
+  else if(S.c.indexOf(null)<0)S.over=-1;
+  else S.turn=1-me;
+  done();
+}
+function newGame(n){
+  if(!S.v)return; n=n||S.n;
+  var played=S.c.some(function(v){return v!==null});
+  if(S.over===null&&played&&!confirm('Chal rahi game khatam karke nayi shuru karein?'))return;
+  var nm=S.nm; S=fresh(S.v,S.w,n,S.g+1); S.nm=nm; done();
+}
+function mark(p,x,y,s){
+  var m=s*.22;
+  return p===0?'<path d="M'+(x+m)+' '+(y+m)+'L'+(x+s-m)+' '+(y+s-m)+'M'+(x+s-m)+' '+(y+m)+'L'+(x+m)+' '+(y+s-m)+'" stroke="#1a3cff" stroke-width="'+s*.11+'" stroke-linecap="round" pointer-events="none"/>'
+    :'<circle cx="'+(x+s/2)+'" cy="'+(y+s/2)+'" r="'+(s/2-m)+'" fill="none" stroke="#111" stroke-width="'+s*.11+'" pointer-events="none"/>';
+}
+function draw(){
+  var sx=$('sx'), so=$('so');
+  Array.prototype.forEach.call(document.querySelectorAll('.sz'),function(b){ b.classList.toggle('on',S.v&&+b.getAttribute('data-n')===S.n); });
+  if(!S.v)return;
+  var n=S.n, s=60, W=n*s, v='<svg viewBox="-2 -2 '+(W+4)+' '+(W+4)+'">';
+  for(var i=0;i<n*n;i++){ var x=(i%n)*s, y=((i/n)|0)*s, win=S.line.indexOf(i)>=0;
+    v+='<rect x="'+x+'" y="'+y+'" width="'+s+'" height="'+s+'" fill="'+(win?'#fff176':i===S.last?'#e8f5e9':'transparent')+'" stroke="#0a8a0a" stroke-width="2" data-m="'+i+'"/>';
+    if(S.c[i]!==null)v+=mark(S.c[i],x,y,s); }
+  $('bd').innerHTML=v+'</svg>';
+  sx.textContent='(X) '+(S.nm[0]||(me===0?MY:'Dost'))+': '+S.w[0];
+  so.textContent='(O) '+(S.nm[1]||(me===1?MY:'Dost'))+': '+S.w[1];
+  var t=$('turn');
+  t.textContent=S.over!==null?(S.over<0?'Barabar! Board bhar gaya':S.over===me?'🎉 Aap jeet gaye!':'Dost jeet gaya'):(S.turn===me?'Aapki bari':'Dost ki bari')+' — '+(S.turn?'O':'X')+(me===S.turn?'':'')+' (Aap '+(me?'O':'X')+')';
+  t.style.color=S.over===null?(S.turn?'#fff':'#8fa2ff'):'#ffeb3b';
+  $('st').textContent='Jeetne ke liye '+WIN[n]+' lagatar ek line (board bharne se pehle bhi jeet sakte hain)';
+}
+$('bd').onclick=function(e){ var m=e.target.getAttribute('data-m'); if(m!==null)move(+m); };
+Array.prototype.forEach.call(document.querySelectorAll('.sz'),function(b){ b.onclick=function(){ var n=+b.getAttribute('data-n'); if(S.v&&n!==S.n)newGame(n); }; });
+$('nw').onclick=function(){ newGame(); };
+$('x').onclick=function(){ parent.postMessage({dcg:'close'},'*'); };
+
+/* ---------- live chat ---------- */
+var EM='😀 😂 🤣 😍 😎 😜 🤔 😢 😡 👍 👏 🔥 ❤️ 🎉 🙏 💪 😴 🤝 🥳 😅 🙈 😱 🤯 👀 💯 ✨ 🍀 🏆 🤡 😏 🥲 😭'.split(' ');
+EM.forEach(function(e){ var s=document.createElement('span'); s.textContent=e; s.onclick=function(){ var i=$('mi'); i.value+=e; };
+  $('em').appendChild(s); });
+function pop(t){ var d=document.createElement('div'); d.className='fl'; d.textContent=t; $('bdw').appendChild(d); setTimeout(function(){ d.remove(); },1800); }
+function addMsg(m){
+  if(!m||!m.id||seen[m.id])return; seen[m.id]=1;
+  var d=document.createElement('div'); d.className='m '+(m.f===me?'me':'fr');
+  var n=document.createElement('small'); n.textContent=String(m.n||'Dost').slice(0,20); d.appendChild(n);
+  d.appendChild(document.createTextNode(String(m.t||'').slice(0,200)));
+  var lg=$('log'); lg.appendChild(d); while(lg.children.length>80)lg.removeChild(lg.firstChild); lg.scrollTop=lg.scrollHeight;
+  var t=String(m.t||'').trim();
+  if(t.length<=12&&/^[\p{Extended_Pictographic}\u200d\ufe0f\s]+$/u.test(t))pop(t);
+}
+function say(t){ var d=document.createElement('div'); d.className='m sys'; d.textContent=t; $('log').appendChild(d); $('log').scrollTop=$('log').scrollHeight; }
+function sendChat(){
+  var i=$('mi'), t=i.value.trim(); if(!t)return;
+  var m={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),f:me,n:MY,t:t};
+  addMsg(m); i.value='';
+  [0,1200,3500].forEach(function(d){ setTimeout(function(){ parent.postMessage({dcg:'c',d:m},'*'); },d); });
+  parent.postMessage({dcg:'act'},'*');
+}
+$('sd').onclick=sendChat;
+$('mi').onkeydown=function(e){ if(e.key==='Enter'){ e.preventDefault(); sendChat(); } };
+
+window.onmessage=function(e){ var m=e.data||{};
+  if(m.dc==='s'&&m.d&&m.d.v>S.v){ S=m.d; S.nm[me]=MY; draw(); }
+  else if(m.dc==='c')addMsg(m.d);
+  else if(m.dc==='status')$('st').textContent=m.d;
+  else if(m.dc==='left')say('Dost game se nikal gaya');
+};
+if(me===0){ S=fresh(1); draw(); }
+setInterval(send,1500);
+say('Dost ke sath chat karo — emoji niche se chuno 😊');
+</script></body></html>
