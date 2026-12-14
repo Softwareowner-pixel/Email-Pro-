@@ -867,7 +867,8 @@ function ctMenu(c){
 }
 $('bk').onclick=function(){ var code='MCBK1:'+btoa(unescape(encodeURIComponent(JSON.stringify({d:DID,c:getCts(),n:ls('dc_name')})))); try{ navigator.clipboard.writeText(code); alert('Backup code copy ho gaya. Kisi safe jagah save kar lo.'); }catch(e){ prompt('Ye backup code copy karo:',code); } };
 $('rs').onclick=function(){ var code=prompt('Backup code yahan paste karo'); if(!code)return; try{ var j=JSON.parse(decodeURIComponent(escape(atob(code.trim().slice(6))))); if(!/^MC-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(j.d))throw 0; if(!confirm('Is device ka ID badal kar '+j.d+' ho jayega. Aage barhein?'))return; ls('dc_did',j.d); ls('dc_cts',JSON.stringify(j.c||[])); if(j.n)ls('dc_name',j.n); location.reload(); }catch(e){ alert('Ye backup code sahi nahi lag raha.'); } };
-function disH(){ return +ls('dc_dis')||0; }
+function disH(){ return 0; }   /* auto-delete hamesha band: messages kabhi apne aap delete nahi honge */
+try{ ls('dc_dis',null); }catch(e){}
 function disLbl(){ var h=disH(); return h?(h>=168?'7 din':'24 ghante'):'Off'; }
 function disCycle(){ var h=disH(); ls('dc_dis',h?(h<168?'168':null):'24'); try{stRefresh();}catch(e){} disSweep(); }
 function disSweep(){ var h=disH(); if(!h||!window._dcOn)return; var lim=Date.now()-h*3600000, ch=0; Object.keys(all).forEach(function(i){ if(all[i]&&all[i].ts<lim){ delete all[i]; ch=1; } }); if(ch){ try{render(true);}catch(e){} try{saveHist();}catch(e){} } }
@@ -932,7 +933,10 @@ var fxo={}, all={}, seen={}, sentSeen={}, edits={}, dels={}, typers={}, dlv={}, 
 var client=null, base='', myName='', conn='', replyTo=null, editing=null, lastTyping=0;
 
 /* ---------- chat history is device par save hoti hai (IndexedDB) ---------- */
-var DB=null, saveT=null, histKey='';
+var DB=null, saveT=null, histKey='', histReplace=false, showN=400;
+/* browser storage kam hone par IndexedDB khud saaf kar deta hai -> persistent storage maang lo taake chat kabhi gayab na ho */
+function askPersist(){ try{ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist(); }catch(e){} }
+askPersist(); document.addEventListener('click',askPersist,{once:true});
 function dbOpen(cb){
   if(DB)return cb(DB);
   try{
@@ -947,14 +951,27 @@ function dbGet(k,cb){ dbOpen(function(d){ if(!d)return cb(null); try{ var q=d.tr
 function dbDel(k){ dbOpen(function(d){ if(!d)return; try{d.transaction('kv','readwrite').objectStore('kv').delete(k);}catch(e){} }); }
 function saveHist(){
   if(!histKey)return;
-  var ids=Object.keys(all).sort(function(a,b){return all[b].ts-all[a].ts}), keep={}, size=0, n=0;
-  for(var i=0;i<ids.length;i++){
-    var m=all[ids[i]];
-    size+=(m.img?m.img.length:0)+(m.audio?m.audio.length:0)+(m.video?m.video.length:0)+String(m.text||'').length+300;
-    if(++n>5000||size>80e6)break;
-    keep[ids[i]]=m;
-  }
-  dbPut(histKey,{all:keep,fxo:fxo,hidden:hidden,edits:edits,dels:dels,reacts:reacts,seen:seen,dlv:dlv,played:played});
+  var key=histKey, rep=histReplace; histReplace=false;
+  dbOpen(function(d){
+    if(!d)return;
+    try{
+      var tx=d.transaction('kv','readwrite'), os=tx.objectStore('kv'), rq=os.get(key);
+      rq.onsuccess=function(){
+        var old=(!rep&&rq.result)||null, merged={};
+        /* doosre tab/PWA ne jo save kiya wo bhi rakho, taake ek dusre ko overwrite karke messages gayab na hon */
+        if(old&&old.all)Object.keys(old.all).forEach(function(i){ merged[i]=old.all[i]; });
+        Object.keys(all).forEach(function(i){ merged[i]=all[i]; });
+        var ids=Object.keys(merged).sort(function(a,b){return (merged[b].ts||0)-(merged[a].ts||0)}), keep={}, media=0;
+        for(var i=0;i<ids.length;i++){
+          var m=merged[ids[i]], sz=(m.img?m.img.length:0)+(m.audio?m.audio.length:0)+(m.video?m.video.length:0);
+          if(sz&&media+sz>300e6)continue;   /* text message kabhi nahi hatta */
+          media+=sz; keep[ids[i]]=m;
+        }
+        function U(a,b){ var o={}; Object.keys(a||{}).forEach(function(k){o[k]=a[k]}); Object.keys(b||{}).forEach(function(k){o[k]=b[k]}); return o; }
+        os.put({all:keep,fxo:fxo,hidden:U(old&&old.hidden,hidden),edits:edits,dels:dels,reacts:reacts,seen:U(old&&old.seen,seen),dlv:U(old&&old.dlv,dlv),played:U(old&&old.played,played)},key);
+      };
+    }catch(e){}
+  });
 }
 function scheduleSave(){ if(!histKey||saveT)return; saveT=setTimeout(function(){saveT=null;saveHist();},800); }
 function loadHist(cb){
@@ -1085,9 +1102,10 @@ function emojiFill(sp,text){
 function render(keepScroll){
   scheduleSave();
   var box=$('msgs'), atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80, oldTop=box.scrollTop;
-  var list=Object.keys(all).map(function(k){return all[k]}).sort(function(a,b){return a.ts-b.ts}).slice(-400);
+  var _full=Object.keys(all).map(function(k){return all[k]}).sort(function(a,b){return a.ts-b.ts}), list=_full.slice(-showN);
   box.textContent='';
   var en=document.createElement('div');en.className='enc';en.textContent='🔒 Is chat ke messages sirf wahi dekh sakte hain jinke paas chat code hai.';box.appendChild(en);
+  if(_full.length>list.length){ var mb=document.createElement('div'); mb.className='enc'; mb.style.cssText='cursor:pointer;font-weight:700'; mb.textContent='⬆️ Purane messages dikhao ('+(_full.length-list.length)+')'; mb.onclick=function(){ var fb=box.scrollHeight-box.scrollTop; showN+=400; render(true); box.scrollTop=box.scrollHeight-fb; }; box.appendChild(mb); }
   var prev=null;
   list=list.filter(function(v){return !hidden[v.id]});
   if(!maskOn&&sqText)list=list.filter(function(v){return !v.deleted&&String(v.text||'').toLowerCase().indexOf(sqText)>=0});
@@ -1130,9 +1148,10 @@ function render(keepScroll){
       else if(v.video){var vd=document.createElement('video');vd.className='mi';vd.src=v.video;vd.controls=true;vd.playsInline=true;vd.preload='metadata';vd.onclick=function(e){e.stopPropagation()};el.appendChild(vd);}
       else{var pw=document.createElement('span');pw.className='tx';pw.textContent=(Date.now()-v.ts>120000)?'📹 Video poori nahi aayi':'📹 Video aa rahi hai…';el.appendChild(pw);}
     }
-    if(v.audio&&!isDel&&maskOn){ var pv=document.createElement('span');pv.className='tx';pv.textContent='🎤🎶';el.appendChild(pv); }
+    if(v.an&&!v.audio&&!isDel){ var pa=document.createElement('span');pa.className='tx';pa.textContent=maskOn?'🎤🎶':((Date.now()-v.ts>180000)?'🎤 Voice poori nahi aayi':'🎤 Voice aa rahi hai…');el.appendChild(pa); }
+    else if(v.audio&&!isDel&&maskOn){ var pv=document.createElement('span');pv.className='tx';pv.textContent='🎤🎶';el.appendChild(pv); }
     else if(v.audio&&!isDel){ el.appendChild(voiceEl(v)); }
-    else if(!(v.img&&!isDel&&v.text==='📷 Photo')&&!(v.img&&!isDel&&v.stk)&&!(v.vn&&!isDel)){
+    else if(!(v.img&&!isDel&&v.text==='📷 Photo')&&!(v.img&&!isDel&&v.stk)&&!(v.vn&&!isDel)&&!(v.an&&!v.audio&&!isDel)){
       var b=document.createElement('span');b.className='tx'+(isDel?' del':'');
       if(isDel)b.textContent='🚫 Ye message delete kar diya gaya'; else if(maskOn)b.textContent=maskText(v.text,sd); else emojiFill(b,v.text);
       el.appendChild(b);
@@ -1227,6 +1246,7 @@ function voiceEl(v){
 }
 function stopPlayers(){ Object.keys(players).forEach(function(k){try{players[k].a.pause()}catch(_){}}); players={}; }
 
+var VOICE_MAX=600;   /* seconds (10 minute) */
 function startRec(){
   if(rec||!client)return;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){alert(mediaErr({name:'NoMedia'},false));return;}
@@ -1254,7 +1274,7 @@ function startRec(){
     recPing(); rec.pt=setInterval(recPing,1500);
     rec.timer=setInterval(function(){
       var s=(Date.now()-rec.t0)/1000; $('rt').textContent=fmt(s);
-      if(s>=60)stopRec(false);
+      if(s>=VOICE_MAX)stopRec(false);
     },250);
    }catch(err){ try{stream.getTracks().forEach(function(t){t.stop()})}catch(_){} rec=null; $('rec').style.display='none'; $('ft').style.display='flex'; alert('Voice record shuru nahi ho saki ('+((err&&err.name)||'error')+')'); }
   }, function(e){
@@ -1267,11 +1287,24 @@ $('rcx').onclick=function(){stopRec(true)};
 $('rcs').onclick=function(){stopRec(false)};
 
 function sendVoice(dataUrl,dur){
+  var SZ=60000, big=dataUrl.length>350000, n=big?Math.ceil(dataUrl.length/SZ):0;
   var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:'🎤 Voice message',audio:dataUrl,dur:dur,ts:Date.now()};
+  if(big)msg.an=n;
   if(replyTo)msg.reply={id:replyTo.id,cid:replyTo.cid,name:replyTo.name,text:clip(replyTo.text,120)};
   replyTo=null; updateBar();
   merge([msg]); $('msgs').scrollTop=$('msgs').scrollHeight;
-  if(client)client.publish(base+'/msg',JSON.stringify(msg),{qos:1});
+  if(!big){ if(client)client.publish(base+'/msg',JSON.stringify(msg),{qos:1}); return; }
+  /* lambi voice: broker ek bade message ko rok deta hai, isliye video ki tarah tukron (chunks) mein bhejo */
+  if(!client)return;
+  var meta={}; Object.keys(msg).forEach(function(k){ if(k!=='audio')meta[k]=msg[k]; });
+  client.publish(base+'/msg',JSON.stringify(meta),{qos:1});
+  var i=0, wait=0, id=msg.id;
+  (function next(){
+    if(i>=n)return;
+    if(!client||!client.connected){ if(++wait>240)return; setTimeout(next,500); return; }
+    client.publish(base+'/vc',JSON.stringify({id:id,cid:cid,i:i,n:n,d:dataUrl.substr(i*SZ,SZ)}),{qos:1});
+    i++; setTimeout(next,40);
+  })();
 }
 
 function dayLabel(ts){var d=new Date(ts),n=new Date(),y=new Date(Date.now()-864e5);
@@ -1579,7 +1612,7 @@ function start(){
       else if(t==='msg'){
         if(d.cid!==cid){delete typers[d.cid];peer={cid:d.cid,name:d.name,ts:Date.now()};if(!all[d.id]){pub('seen',{cid:cid,dlv:[d.id],ids:[]});}}
         if(d.cid!==cid&&d.id)_pub0.call(client,base+'/r/'+d.id,'',{qos:1,retain:true});   /* mil gaya, broker se saaf */
-        var _isNew=!all[d.id]; merge([d]); if(_isNew&&d.cid!==cid)notifyMsg(d); if(_isNew&&d.cid!==cid&&!_rt&&!d.img&&!d.audio&&!d.video&&!d.deleted)funReact(d.text); if(d.vn&&d.cid!==cid)vidDone(d.id); setStatus();
+        var _isNew=!all[d.id]; merge([d]); if(_isNew&&d.cid!==cid)notifyMsg(d); if(_isNew&&d.cid!==cid&&!_rt&&!d.img&&!d.audio&&!d.video&&!d.deleted)funReact(d.text); if((d.vn||d.an)&&d.cid!==cid)vidDone(d.id); setStatus();
         if(d.cid!==cid && !document.hidden) sendSeen([d.id]);
       }
     }catch(e){}
@@ -2018,7 +2051,7 @@ function vhideToggle(){
   if(ls('dc_vhide')==='1'){ var p=prompt('Password likho'); if(p===null)return; if(p==='786'){ls('dc_vhide',null);applyVHide();} else alert('Galat password'); }
   else { ls('dc_vhide','1'); applyVHide(); }
 }
-function clearChatAsk(){ if(confirm('Is device se saari chat saaf karein?')){all={};reacts={};fxo={};hidden={};edits={};dels={};seen={};dlv={};played={};vids={};stopPlayers();render();} }
+function clearChatAsk(){ if(confirm('Is device se saari chat saaf karein?')){histReplace=true;all={};reacts={};fxo={};hidden={};edits={};dels={};seen={};dlv={};played={};vids={};stopPlayers();render();} }
 function stGroups(){
   function T(ic,t,sub,on,f){return {k:'t',ic:ic,t:t,s:sub,on:on,f:f};}
   function A(ic,t,sub,f,lbl,red){return {k:'a',ic:ic,t:t,s:sub,f:f,lbl:lbl,red:red};}
@@ -2066,7 +2099,6 @@ function stGroups(){
       A('🚪','Doosra dost chuno','Contacts list mein wapas jao',function(){location.reload();},'Badlo'),
       T('🤪','Funny mode','Emoji barsaat, funny typing/recording status, funny awaaz modes, idle mazaak',funOn(),function(){ ls('dc_fun',funOn()?'0':'1'); }),
       T('🔊','Funny awaazein','Effects par chhoti beep (default band, taake koi na sune)',ls('dc_funsnd')==='1',function(){ ls('dc_funsnd',ls('dc_funsnd')==='1'?'0':'1'); }),
-      A('⏳','Disappearing messages','Abhi: '+disLbl()+' (sirf is device par)',disCycle,'Badlo'),
       A('🧹','Chat saaf karo','Sirf is device se saari chat hatao',clearChatAsk,'Saaf',true)
     ]]
   ];
@@ -3037,7 +3069,7 @@ $('cv-cam').onclick=function(){ camOn=!camOn; if(localStream)localStream.getVide
 var vids={};
 function vcPart(p){
   if(!p||!p.id||p.cid===cid)return;
-  var m=all[p.id]; if(m&&m.video)return;
+  var m=all[p.id]; if(m&&(m.video||m.audio))return;
   var o=vids[p.id]||(vids[p.id]={n:p.n,parts:{},c:0});
   if(o.parts[p.i]===undefined){o.parts[p.i]=p.d;o.c++;}
   vidDone(p.id);
@@ -3045,7 +3077,7 @@ function vcPart(p){
 function vidDone(id){
   var o=vids[id],m=all[id]; if(!o||!m||o.c<o.n)return;
   var s=''; for(var i=0;i<o.n;i++){ if(o.parts[i]===undefined)return; s+=o.parts[i]; }
-  m.video=s; delete vids[id]; render(true);
+  if(m.an)m.audio=s; else m.video=s; delete vids[id]; render(true);
 }
 function sendVideo(dataUrl,dur){
   var id=Date.now().toString(36)+Math.random().toString(36).slice(2,6), SZ=60000, n=Math.ceil(dataUrl.length/SZ);
