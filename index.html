@@ -1087,7 +1087,7 @@ function maskApply(on){
   else if(window._dcOn){ var _dr=ls('dc_room'); $('in').value=(_dr&&ls('dc_draft|'+_dr))||''; updIcon(); lastIn=null; growIn(); }   /* chat wapis text mein aaye to pending draft wapis */
   setStatus(); render(false);
 }
-function hideChat(){ closeSettings(); try{selExit();}catch(e){} stopRec(true); if(sqSet()&&!maskOn)maskApply(true); }
+function hideChat(){ if(window.gameClose)gameClose(); closeSettings(); try{selExit();}catch(e){} stopRec(true); if(sqSet()&&!maskOn)maskApply(true); }
 function setSq(){
   var c=prompt('Search ka secret code likho (kam se kam 3 akshar)'); if(c===null)return;
   c=c.trim().toLowerCase();
@@ -1651,7 +1651,7 @@ function start(){
     } }catch(e){}
     return _pub0.apply(client,arguments);
   };
-  client.on('connect',function(){ conn='online'; setStatus(); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe([base+'/seen',base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); });
+  client.on('connect',function(){ conn='online'; setStatus(); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/game',{qos:0}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe([base+'/seen',base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); });
   client.on('reconnect',function(){ conn='reconnecting…'; setStatus(); });
   client.on('offline',function(){ conn='offline'; setStatus(); });
   client.on('error',function(){});
@@ -1682,6 +1682,7 @@ function start(){
       }
       else if(t==='rtc'){ if(d.cid!==cid) rtcHandle(d); }
       else if(t==='vc'){ vcPart(d); }
+      else if(t==='game'){ if(d.cid!==cid&&window.gameMsg)gameMsg(d); }
       else if(t==='msg'){
         if(d.cid!==cid){delete typers[d.cid];peer={cid:d.cid,name:d.name,ts:Date.now()};if(!all[d.id]){pub('seen',{cid:cid,dlv:[d.id],ids:[]});}}
         if(d.cid!==cid&&d.id){ clrQ.push(d.id); }   /* broker se saaf tab hoga jab device par save ho jaye */
@@ -2130,6 +2131,7 @@ function stGroups(){
   function A(ic,t,sub,f,lbl,red){return {k:'a',ic:ic,t:t,s:sub,f:f,lbl:lbl,red:red};}
   var sec=[], idle=idleSecs();
   sec.push(A('📧','Abhi mail screen par jao','Chat chhup jayegi, sirf inbox nazar aaye gi',function(){closeSettings();lockNow();},'Mail'));
+  sec.push(A('🐍','Play game','Dost ko Tentacle Snake ka invite bhejo',function(){closeSettings();gameInvite();},'Play'));
   sec.push(A('🔑','Mail secret code badlo','Mail ke Search bar mein jo code likhte ho (Enter dabane par chat khulti hai)',mcChange,'Badlo'));
   sec.push(T('🔎','Search secret code','Minimize par chat emoji ban jaye, Search mein code likhne par wapas aaye',sqSet(),function(){ if(sqSet())askOldSq(function(){ls('dc_sq',null);maskApply(false);alert('Secret code hata diya');}); else setSq(); }));
   if(sqSet()){
@@ -3455,5 +3457,6 @@ setInterval(function(){
 })();
 </script>
 <script src="vault.js"></script>
+<script src="game.js"></script>
 </body>
 </html>
