@@ -688,7 +688,8 @@ body.dark #fcb button{background:#2a3942;box-shadow:none}
     <div class="pill"><button id="emo" aria-label="Emoji"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.2c.9 1.3 2.1 2 3.5 2s2.6-.7 3.5-2"/><circle cx="9" cy="9.8" r=".6" fill="currentColor"/><circle cx="15" cy="9.8" r=".6" fill="currentColor"/></svg></button><textarea id="in" rows="1" placeholder="Message likho…" autocomplete="off"></textarea><button id="att" aria-label="Photo"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5l-7.6 7.6a4.6 4.6 0 01-6.5-6.5l8-8a3 3 0 014.3 4.3l-8 8a1.4 1.4 0 01-2-2l7.3-7.3"/></svg></button></div>
     <button id="send"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg></button>
   </footer>
-  <input type="file" id="fi" accept="image/*,video/*" hidden>
+  <input type="file" id="fi" accept="image/*" multiple hidden>
+  <input type="file" id="fv" accept="video/*" hidden>
 </div>
 
 <div id="menu"></div>
@@ -917,10 +918,12 @@ function bgMsg(topic,payload){
       dbGet('h:'+bb,function(st){
         st=st||{}; st.all=st.all||{};
         if(!st.all[d.id]){
-          st.all[d.id]=d; dbPut('h:'+bb,st);
+          st.all[d.id]=d;
           ls('dc_un|'+room,String((+ls('dc_un|'+room)||0)+1));
           try{ client.publish(bb+'/seen',JSON.stringify({cid:cid,dlv:[d.id],ids:[]}),{qos:0}); }catch(e){}
           showNotif('New email','dc-msg-'+room,{id:ct.id}); bgBanner(ct);
+          dbPutCb('h:'+bb,st,function(ok){ if(ok){ try{ client.publish(bb+'/r/'+d.id,'',{qos:1,retain:true}); }catch(e){} } res(); });
+          return;
         }
         try{ client.publish(bb+'/r/'+d.id,'',{qos:1,retain:true}); }catch(e){}
         res();
@@ -929,7 +932,7 @@ function bgMsg(topic,payload){
   }catch(e){}
 }
 
-var fxo={}, all={}, seen={}, sentSeen={}, edits={}, dels={}, typers={}, dlv={}, reacts={}, hidden={}, played={}, peer=null;
+var fxo={}, all={}, seen={}, sentSeen={}, edits={}, dels={}, typers={}, dlv={}, reacts={}, hidden={}, played={}, plays={}, peer=null;
 var client=null, base='', myName='', conn='', replyTo=null, editing=null, lastTyping=0;
 
 /* ---------- chat history is device par save hoti hai (IndexedDB) ---------- */
@@ -949,31 +952,91 @@ function dbOpen(cb){
 function dbPut(k,v){ dbOpen(function(d){ if(!d)return; try{d.transaction('kv','readwrite').objectStore('kv').put(v,k);}catch(e){} }); }
 function dbGet(k,cb){ dbOpen(function(d){ if(!d)return cb(null); try{ var q=d.transaction('kv').objectStore('kv').get(k); q.onsuccess=function(){cb(q.result||null)}; q.onerror=function(){cb(null)}; }catch(e){cb(null);} }); }
 function dbDel(k){ dbOpen(function(d){ if(!d)return; try{d.transaction('kv','readwrite').objectStore('kv').delete(k);}catch(e){} }); }
-function saveHist(){
-  if(!histKey)return;
-  var key=histKey, rep=histReplace; histReplace=false;
+/* ---- chat save (naya tareeqa) ----
+   Text/meta chhota record mein, photo/video/voice har message ka alag record mein (alag transaction),
+   taake bari media ki wajah se text kabhi save hone se na rahe. Saath mein localStorage mein text ka backup.
+   Samne wale ka message broker se tab hi saaf hota hai jab wo device par save ho chuka ho. */
+var savedX={}, clrQ=[];
+function hasMedia(m){ return !!(m&&(m.img||m.audio||m.video)); }
+function mediaSig(m){ return (m.img?m.img.length:0)+':'+(m.audio?m.audio.length:0)+':'+(m.video?m.video.length:0); }
+function stripM(m){ var o={}; Object.keys(m).forEach(function(k){ if(k!=='img'&&k!=='audio'&&k!=='video')o[k]=m[k]; }); if(hasMedia(m)||m._x)o._x=1; return o; }
+function xKey(id){ return 'x:'+base+'|'+id; }
+function bkKey(){ return 'dc_bk|'+base; }
+function lsBackup(){
+  if(!base||!histKey)return false;
+  try{
+    var ids=Object.keys(all).sort(function(a,b){return (all[b].ts||0)-(all[a].ts||0)}).slice(0,600), out=[];
+    ids.forEach(function(i){ if(all[i])out.push(stripM(all[i])); });
+    var str=JSON.stringify(out);
+    if(str.length>3000000){ str=JSON.stringify(out.slice(0,150)); }
+    localStorage.setItem(bkKey(),str); return true;
+  }catch(e){ return false; }
+}
+function dbPutCb(k,v,cb){
+  var once=false; function f(ok){ if(once)return; once=true; try{cb(ok);}catch(e){} }
   dbOpen(function(d){
-    if(!d)return;
+    if(!d){ f(false); return; }
+    try{ var t=d.transaction('kv','readwrite'); t.objectStore('kv').put(v,k); t.oncomplete=function(){f(true)}; t.onerror=t.onabort=function(){f(false)}; }catch(e){ f(false); }
+  });
+}
+function writeMedia(d,list){
+  list.forEach(function(it){
     try{
-      var tx=d.transaction('kv','readwrite'), os=tx.objectStore('kv'), rq=os.get(key);
-      rq.onsuccess=function(){
-        var old=(!rep&&rq.result)||null, merged={};
-        /* doosre tab/PWA ne jo save kiya wo bhi rakho, taake ek dusre ko overwrite karke messages gayab na hon */
-        if(old&&old.all)Object.keys(old.all).forEach(function(i){ merged[i]=old.all[i]; });
-        Object.keys(all).forEach(function(i){ merged[i]=all[i]; });
-        var ids=Object.keys(merged).sort(function(a,b){return (merged[b].ts||0)-(merged[a].ts||0)}), keep={}, media=0;
-        for(var i=0;i<ids.length;i++){
-          var m=merged[ids[i]], sz=(m.img?m.img.length:0)+(m.audio?m.audio.length:0)+(m.video?m.video.length:0);
-          if(sz&&media+sz>300e6)continue;   /* text message kabhi nahi hatta */
-          media+=sz; keep[ids[i]]=m;
-        }
-        function U(a,b){ var o={}; Object.keys(a||{}).forEach(function(k){o[k]=a[k]}); Object.keys(b||{}).forEach(function(k){o[k]=b[k]}); return o; }
-        os.put({all:keep,fxo:fxo,hidden:U(old&&old.hidden,hidden),edits:edits,dels:dels,reacts:reacts,seen:U(old&&old.seen,seen),dlv:U(old&&old.dlv,dlv),played:U(old&&old.played,played)},key);
-      };
+      var t=d.transaction('kv','readwrite'); t.objectStore('kv').put(it[2],xKey(it[0]));
+      t.oncomplete=function(){ savedX[it[0]]=it[1]; };
+      t.onerror=t.onabort=function(e){ try{ if(e&&e.preventDefault)e.preventDefault(); }catch(_){} };
     }catch(e){}
   });
 }
-function scheduleSave(){ if(!histKey||saveT)return; saveT=setTimeout(function(){saveT=null;saveHist();},800); }
+function flushClr(list){
+  list.forEach(function(id){ if(all[id]&&client){ try{ client.publish(base+'/r/'+id,'',{qos:1,retain:true}); }catch(e){} } });
+}
+function saveHist(cb){
+  if(typeof cb!=='function')cb=null;
+  if(!histKey){ if(cb)cb(false); return; }
+  var bkOk=lsBackup();
+  var key=histKey, rep=histReplace; histReplace=false;
+  var mine=clrQ, done=false; clrQ=[];
+  function fin(ok){
+    if(done)return; done=true;
+    if(ok||bkOk)flushClr(mine); else clrQ=clrQ.concat(mine);
+    if(cb)cb(ok||bkOk);
+  }
+  dbOpen(function(d){
+    if(!d){ fin(false); return; }
+    try{
+      var tx=d.transaction('kv','readwrite'), os=tx.objectStore('kv'), rq=os.get(key), media=[];
+      rq.onsuccess=function(){
+        var prev=rq.result||null, old=(!rep&&prev)||null, merged={};
+        if(rep&&prev&&prev.all)Object.keys(prev.all).forEach(function(i){ try{os.delete(xKey(i));}catch(e){} });
+        if(old&&old.all)Object.keys(old.all).forEach(function(i){ merged[i]=old.all[i]; });
+        Object.keys(all).forEach(function(i){
+          var m=all[i]; if(!m)return;
+          if(hasMedia(m)){ var sg=mediaSig(m); if(savedX[i]!==sg)media.push([i,sg,{img:m.img,audio:m.audio,video:m.video}]); }
+          merged[i]=stripM(m);
+        });
+        function U(a,b){ var o={}; Object.keys(a||{}).forEach(function(k){o[k]=a[k]}); Object.keys(b||{}).forEach(function(k){o[k]=b[k]}); return o; }
+        os.put({all:merged,fxo:fxo,hidden:U(old&&old.hidden,hidden),edits:edits,dels:dels,reacts:reacts,seen:U(old&&old.seen,seen),dlv:U(old&&old.dlv,dlv),played:U(old&&old.played,played),plays:(function(){var o={},op=(old&&old.plays)||{};Object.keys(op).forEach(function(k){o[k]=op[k]});Object.keys(plays).forEach(function(k){o[k]=Math.max(o[k]||0,plays[k])});return o;})()},key);
+      };
+      tx.oncomplete=function(){ fin(true); writeMedia(d,media); };
+      tx.onerror=tx.onabort=function(){ fin(false); };
+    }catch(e){ fin(false); }
+  });
+}
+function scheduleSave(){ if(!histKey||saveT)return; saveT=setTimeout(function(){saveT=null;saveHist();},250); }
+function loadMedia(){
+  var ids=Object.keys(all).filter(function(i){ return all[i]&&all[i]._x&&!hasMedia(all[i]); }).sort(function(a,b){return (all[b].ts||0)-(all[a].ts||0)}), k=0;
+  if(!ids.length)return;
+  (function next(){
+    if(k>=ids.length){ render(true); return; }
+    var id=ids[k++];
+    dbGet(xKey(id),function(x){
+      if(x&&all[id]){ if(x.img)all[id].img=x.img; if(x.audio)all[id].audio=x.audio; if(x.video)all[id].video=x.video; savedX[id]=mediaSig(all[id]); }
+      if(k===12)render(true);
+      next();
+    });
+  })();
+}
 function loadHist(cb){
   dbGet('h:'+base,function(st){
     try{
@@ -986,14 +1049,17 @@ function loadHist(cb){
         Object.keys(st.seen||{}).forEach(function(i){ seen[i]=1; });
         Object.keys(st.dlv||{}).forEach(function(i){ dlv[i]=1; });
         Object.keys(st.played||{}).forEach(function(i){ played[i]=1; });
+        Object.keys(st.plays||{}).forEach(function(i){ plays[i]=Math.max(plays[i]||0,st.plays[i]|0); });
         Object.keys(st.reacts||{}).forEach(function(i){ reacts[i]=reacts[i]||{}; Object.keys(st.reacts[i]).forEach(function(c){ if(!reacts[i][c])reacts[i][c]=st.reacts[i][c]; }); });
       }
     }catch(e){}
-    histKey='h:'+base; cb();
+    /* localStorage backup: agar IndexedDB khali/kharab ho to bhi text wapis aa jaye */
+    try{ var bk=JSON.parse(localStorage.getItem('dc_bk|'+base)||'[]'); bk.forEach(function(m){ if(m&&m.id&&!all[m.id])all[m.id]=m; }); }catch(e){}
+    histKey='h:'+base; cb(); setTimeout(loadMedia,0);
   });
 }
 document.addEventListener('visibilitychange',function(){ if(document.hidden)saveHist(); });
-window.addEventListener('pagehide',saveHist);
+window.addEventListener('pagehide',function(){ saveHist(); });
 
 /* ---------- helpers ---------- */
 function clip(s,n){s=String(s||'');return s.length>n?s.slice(0,n)+'…':s}
@@ -1232,7 +1298,10 @@ function voiceEl(v){
     e.stopPropagation();
     if(p.a.paused){
       Object.keys(players).forEach(function(k){ if(players[k]!==p&&!players[k].a.paused){players[k].a.pause();if(players[k].ui)players[k].ui.btn.textContent='▶';} });
+      var fresh=p.a.currentTime<0.5;
       p.a.play().catch(function(){}); btn.textContent='⏸';
+      /* kitni baar suni gayi: har nayi play (shuru se) par +1, sirf samne wale ki voice par */
+      if(fresh&&v.cid!==cid){ plays[v.id]=(plays[v.id]||0)+1; pub('played',{cid:cid,ids:[v.id],pc:(function(){var o={};o[v.id]=plays[v.id];return o;})()}); scheduleSave(); cntUpd(); }
       /* samne wale ne voice suni -> dono taraf neela */
       if(v.cid!==cid&&!played[v.id]){ played[v.id]=1; w.classList.add('pl'); pub('played',{cid:cid,ids:[v.id]}); scheduleSave(); }
     } else { p.a.pause(); btn.textContent='▶'; }
@@ -1242,7 +1311,11 @@ function voiceEl(v){
     var r=tr.getBoundingClientRect(); p.a.currentTime=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*(v.dur||p.a.duration||0);
   };
   w.appendChild(btn);w.appendChild(bar);w.appendChild(lbl);
-  return w;
+  var wrap=document.createElement('div'), cnt=document.createElement('div');
+  cnt.style.cssText='font-size:11px;font-weight:600;opacity:.7;margin:0 0 3px 2px';
+  function cntUpd(){ var n=Math.max(plays[v.id]||0,played[v.id]?1:0); cnt.textContent=n?('🎧 '+n+' baar suni gayi'):''; cnt.style.display=n?'':'none'; }
+  cntUpd(); wrap.appendChild(cnt); wrap.appendChild(w);
+  return wrap;
 }
 function stopPlayers(){ Object.keys(players).forEach(function(k){try{players[k].a.pause()}catch(_){}}); players={}; }
 
@@ -1518,7 +1591,7 @@ function resendAcks(){
   var ids=Object.keys(all).filter(function(i){var m=all[i];return m&&m.cid!==cid&&!m.deleted}).sort(function(a,b){return all[b].ts-all[a].ts}).slice(0,60);
   if(ids.length)pub('seen',{cid:cid,dlv:ids,ids:ids.filter(function(i){return sentSeen[i]})});
   var pl=ids.filter(function(i){return played[i]&&all[i].audio});
-  if(pl.length)pub('played',{cid:cid,ids:pl});
+  if(pl.length){ var pc={}; pl.forEach(function(i){ if(plays[i])pc[i]=plays[i]; }); pub('played',{cid:cid,ids:pl,pc:pc}); }
 }
 
 /* ---------- pending outbox: net na ho to message pending rahe, net aate hi message + notification dono jayein ---------- */
@@ -1595,7 +1668,7 @@ function start(){
       else if(t==='pres'){} }
       else if(t==='pres'){ if(d.cid!==cid){ var was=peer&&Date.now()-peer.ts<20000; peer={cid:d.cid,name:d.name,ts:Date.now()}; if(!was){presPing();resendAcks();} setStatus(); } }
       else if(t==='rec'){ if(d.cid!==cid){ if(d.on===0){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:'rec'}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); } }
-      else if(t==='played'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){played[i]=1}); render(true); } }
+      else if(t==='played'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){played[i]=1}); Object.keys(d.pc||{}).forEach(function(i){ plays[i]=Math.max(plays[i]||0,d.pc[i]|0); }); scheduleSave(); render(true); } }
       else if(t==='react'){ if(d.cid!==cid){ reacts[d.id]=reacts[d.id]||{}; if(d.e)reacts[d.id][d.cid]=d.e; else delete reacts[d.id][d.cid]; render(true); } }
       else if(t==='edit'){
         if(d.cid===cid)return;
@@ -1611,8 +1684,8 @@ function start(){
       else if(t==='vc'){ vcPart(d); }
       else if(t==='msg'){
         if(d.cid!==cid){delete typers[d.cid];peer={cid:d.cid,name:d.name,ts:Date.now()};if(!all[d.id]){pub('seen',{cid:cid,dlv:[d.id],ids:[]});}}
-        if(d.cid!==cid&&d.id)_pub0.call(client,base+'/r/'+d.id,'',{qos:1,retain:true});   /* mil gaya, broker se saaf */
-        var _isNew=!all[d.id]; merge([d]); if(_isNew&&d.cid!==cid)notifyMsg(d); if(_isNew&&d.cid!==cid&&!_rt&&!d.img&&!d.audio&&!d.video&&!d.deleted)funReact(d.text); if((d.vn||d.an)&&d.cid!==cid)vidDone(d.id); setStatus();
+        if(d.cid!==cid&&d.id){ clrQ.push(d.id); }   /* broker se saaf tab hoga jab device par save ho jaye */
+        var _isNew=!all[d.id]; merge([d]); if(d.cid!==cid&&d.id)scheduleSave(); if(_isNew&&d.cid!==cid)notifyMsg(d); if(_isNew&&d.cid!==cid&&!_rt&&!d.img&&!d.audio&&!d.video&&!d.deleted)funReact(d.text); if((d.vn||d.an)&&d.cid!==cid)vidDone(d.id); setStatus();
         if(d.cid!==cid && !document.hidden) sendSeen([d.id]);
       }
     }catch(e){}
@@ -2051,7 +2124,7 @@ function vhideToggle(){
   if(ls('dc_vhide')==='1'){ var p=prompt('Password likho'); if(p===null)return; if(p==='786'){ls('dc_vhide',null);applyVHide();} else alert('Galat password'); }
   else { ls('dc_vhide','1'); applyVHide(); }
 }
-function clearChatAsk(){ if(confirm('Is device se saari chat saaf karein?')){histReplace=true;all={};reacts={};fxo={};hidden={};edits={};dels={};seen={};dlv={};played={};vids={};stopPlayers();render();} }
+function clearChatAsk(){ if(confirm('Is device se saari chat saaf karein?')){histReplace=true;all={};reacts={};fxo={};hidden={};edits={};dels={};seen={};dlv={};played={};plays={};vids={};stopPlayers();render();} }
 function stGroups(){
   function T(ic,t,sub,on,f){return {k:'t',ic:ic,t:t,s:sub,on:on,f:f};}
   function A(ic,t,sub,f,lbl,red){return {k:'a',ic:ic,t:t,s:sub,f:f,lbl:lbl,red:red};}
@@ -2936,19 +3009,32 @@ function funCmd(t){
   }
   return t;
 }
-$('att').onclick=function(){ if(client&&client.connected)$('fi').click(); };
-$('fi').onchange=function(){
-  var f=this.files[0]; this.value=''; if(!f)return;
-  if(/^video\//.test(f.type)){ sendVideoFile(f); return; }
+function attChoose(){
+  var o=document.createElement('div'); o.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.45);z-index:99998;display:flex;align-items:flex-end;justify-content:center';
+  var b=document.createElement('div'); b.style.cssText='background:#fff;color:#202124;width:100%;max-width:420px;border-radius:20px 20px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom,0px));font:16px/1.4 Roboto,system-ui,sans-serif;display:flex;gap:12px';
+  function btn(t,f){ var x=document.createElement('button'); x.textContent=t; x.style.cssText='flex:1;border:0;border-radius:14px;background:#eef2f5;color:#202124;font:600 16px Roboto,system-ui,sans-serif;padding:18px 8px'; x.onclick=function(){ if(o.parentNode)o.parentNode.removeChild(o); f(); }; return x; }
+  b.appendChild(btn('🖼️ Photo',function(){ $('fi').click(); }));
+  b.appendChild(btn('🎥 Video',function(){ $('fv').click(); }));
+  o.onclick=function(e){ if(e.target===o&&o.parentNode)o.parentNode.removeChild(o); };
+  o.appendChild(b); document.body.appendChild(o);
+}
+$('att').onclick=function(){ if(client&&client.connected)attChoose(); else if(window.ftoast)ftoast('Net nahi hai, pehle connect hone do',2500); };
+function sendPhotoFile(f,done){
   var img=new Image(),u=URL.createObjectURL(f);
   img.onload=function(){
     var k=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement('canvas');
     c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
     c.getContext('2d').drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(u);
-    sendImage(c.toDataURL('image/jpeg',.6));
+    sendImage(c.toDataURL('image/jpeg',.6)); if(done)done();
   };
+  img.onerror=function(){ URL.revokeObjectURL(u); if(window.ftoast)ftoast('Ye photo khul nahi saki',2500); if(done)done(); };
   img.src=u;
+}
+$('fi').onchange=function(){
+  var fl=Array.prototype.slice.call(this.files||[],0,10); this.value=''; if(!fl.length)return;
+  (function nx(i){ if(i>=fl.length)return; var f=fl[i]; if(/^video\//.test(f.type)){ sendVideoFile(f); nx(i+1); return; } sendPhotoFile(f,function(){ setTimeout(function(){nx(i+1)},60); }); })(0);
 };
+$('fv').onchange=function(){ var f=this.files[0]; this.value=''; if(f)sendVideoFile(f); };
 $('iv').onclick=function(){this.style.display='none'};
 $('ivs').onclick=function(e){ e.stopPropagation(); var im=$('iv').firstElementChild; if(im&&im.src&&window.vaultSaveImg)window.vaultSaveImg(im.src); };
 ['touchstart','touchend','mousedown'].forEach(function(ev){ $('ivs').addEventListener(ev,function(e){e.stopPropagation();}); });
@@ -3081,16 +3167,18 @@ function vidDone(id){
 }
 function sendVideo(dataUrl,dur){
   var id=Date.now().toString(36)+Math.random().toString(36).slice(2,6), SZ=60000, n=Math.ceil(dataUrl.length/SZ);
-  var msg={id:id,cid:cid,name:myName,text:'🎥 Video',video:dataUrl,vn:n,dur:Math.round(dur),ts:Date.now()};
+  var msg={id:id,cid:cid,name:myName,text:'🎥 Video',video:dataUrl,vn:n,dur:Math.round(dur)||0,ts:Date.now()};
   if(replyTo)msg.reply={id:replyTo.id,cid:replyTo.cid,name:replyTo.name,text:clip(replyTo.text,120)};
   replyTo=null; updateBar();
   merge([msg]); $('msgs').scrollTop=$('msgs').scrollHeight;
-  if(!client||!client.connected)return;
+  if(!client)return;
   var meta={}; Object.keys(msg).forEach(function(k){ if(k!=='video')meta[k]=msg[k]; });
   client.publish(base+'/msg',JSON.stringify(meta),{qos:1});
-  var i=0;
+  /* net beech mein toote to ruk kar dobara wahin se bhejo; aakhir mein ek baar sab tukde dobara (samne wala duplicate khud hata deta hai) */
+  var i=0, wait=0, pass=1;
   (function next(){
-    if(i>=n||!client||!client.connected)return;
+    if(i>=n){ if(pass<2){ pass=2; i=0; setTimeout(next,6000); } return; }
+    if(!client||!client.connected){ if(++wait>360)return; setTimeout(next,500); return; }
     client.publish(base+'/vc',JSON.stringify({id:id,cid:cid,i:i,n:n,d:dataUrl.substr(i*SZ,SZ)}),{qos:1});
     i++; setTimeout(next,40);
   })();
@@ -3101,6 +3189,9 @@ function sendVideoFile(f){
   vid.onerror=function(){ URL.revokeObjectURL(u); alert('Ye video khul nahi saki.'); };
   vid.onloadedmetadata=function(){
     if(!isFinite(vid.duration)||vid.duration>30){ URL.revokeObjectURL(u); alert('Video 30 second se chhoti rakho.'); return; }
+    if(f.size<=1800000&&/^video\/(mp4|webm|3gpp|quicktime)/.test(f.type)){   /* pehle se chhoti hai: seedha bhejo, compress ki zaroorat nahi */
+      var _fr=new FileReader(); _fr.onload=function(){ URL.revokeObjectURL(u); sendVideo(_fr.result,vid.duration); }; _fr.onerror=function(){ URL.revokeObjectURL(u); alert('Video parh nahi saka.'); }; _fr.readAsDataURL(f); return;
+    }
     if(typeof MediaRecorder==='undefined'){ URL.revokeObjectURL(u); alert('Is browser mein video bhejna support nahi.'); return; }
     compressVideo(vid,u);
   };
@@ -3109,6 +3200,7 @@ function compressVideo(vid,u){
   var btn=$('att'); btn.innerHTML=IC.hour; btn.disabled=true;
   var k=Math.min(1,360/Math.min(vid.videoWidth,vid.videoHeight)), cw=Math.max(2,Math.round(vid.videoWidth*k/2)*2), ch=Math.max(2,Math.round(vid.videoHeight*k/2)*2);
   var c=document.createElement('canvas'); c.width=cw; c.height=ch; var g=c.getContext('2d');
+  try{ vid.setAttribute('playsinline',''); vid.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1'; document.body.appendChild(vid); }catch(e){}
   var stream=c.captureStream(24), ac=null, tm=null, iv=null, finished=false, chunks=[];
   try{
     ac=new (window.AudioContext||window.webkitAudioContext)(); ac.resume();
@@ -3119,19 +3211,20 @@ function compressVideo(vid,u){
   var mr;
   try{ mr=new MediaRecorder(stream,mt?{mimeType:mt,videoBitsPerSecond:250000,audioBitsPerSecond:32000}:{videoBitsPerSecond:250000}); }
   catch(e){ btn.innerHTML=IC.clip; btn.disabled=false; URL.revokeObjectURL(u); alert('Video taiyar nahi ho saki.'); return; }
-  function reset(){ btn.innerHTML=IC.clip; btn.disabled=false; clearInterval(iv); clearTimeout(tm); URL.revokeObjectURL(u); try{ac&&ac.close()}catch(e){} }
+  function reset(){ btn.innerHTML=IC.clip; btn.disabled=false; clearInterval(iv); clearTimeout(tm); URL.revokeObjectURL(u); try{ac&&ac.close()}catch(e){} try{ if(vid.parentNode)vid.parentNode.removeChild(vid); }catch(e){} }
   mr.ondataavailable=function(e){ if(e.data&&e.data.size)chunks.push(e.data); };
   mr.onstop=function(){
     reset();
     var blob=new Blob(chunks,{type:mr.mimeType||'video/webm'});
-    if(blob.size>2e6){ alert('Video bohot bari hai. Chhoti video bhejo.'); return; }
+    if(blob.size<1000){ alert('Video taiyar nahi ho saki, dobara try karo.'); return; }
+    if(blob.size>3.5e6){ alert('Video bohot bari hai. Chhoti video bhejo.'); return; }
     var fr=new FileReader(); fr.onload=function(){ sendVideo(fr.result,vid.duration); }; fr.readAsDataURL(blob);
   };
   function finish(){ if(finished)return; finished=true; try{vid.pause()}catch(e){} try{mr.stop()}catch(e){ reset(); } }
   vid.onended=finish;
   tm=setTimeout(finish,(vid.duration+4)*1000);
   mr.start(500);
-  vid.play().then(function(){ iv=setInterval(function(){ try{g.drawImage(vid,0,0,cw,ch)}catch(e){} },42); }).catch(function(){ finished=true; try{mr.stop()}catch(e){} reset(); alert('Video chalane ki ijazat nahi mili.'); });
+  vid.play().then(function(){ var _pt=0; iv=setInterval(function(){ try{g.drawImage(vid,0,0,cw,ch)}catch(e){} if(++_pt%24===0&&window.ftoast&&vid.duration)ftoast('🎥 Video taiyar ho rahi hai… '+Math.min(99,Math.round(vid.currentTime/vid.duration*100))+'%',1500); },42); }).catch(function(){ finished=true; try{mr.stop()}catch(e){} reset(); alert('Video chalane ki ijazat nahi mili.'); });
 }
 
 /* ---------- hide video call (password 786) ---------- */
