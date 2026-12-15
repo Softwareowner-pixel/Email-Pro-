@@ -14,7 +14,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 .orb{width:26px;height:26px;border-radius:50%;background:#7ddc1f;box-shadow:0 0 10px #8fff3a;display:inline-block}
 #boost{position:fixed;left:18px;bottom:calc(22px + env(safe-area-inset-bottom,0px));width:68px;height:68px;border-radius:50%;background:radial-gradient(circle at 50% 35%,#a366ee,#6a35b5);border:4px solid #cdb6f0;display:grid;place-items:center;touch-action:none}
 #boost svg{width:34px;height:34px}
-#mm{position:fixed;right:18px;bottom:calc(22px + env(safe-area-inset-bottom,0px));width:84px;height:84px;border-radius:50%;background:rgba(40,36,90,.7);border:3px solid #4a4690}
+#mm{position:fixed;right:18px;bottom:calc(22px + env(safe-area-inset-bottom,0px));width:104px;height:104px;border-radius:50%;background:rgba(40,36,90,.7);border:3px solid #4a4690}
 #ov{position:fixed;inset:0;background:rgba(8,6,30,.78);display:grid;place-items:center;text-align:center;padding:24px}
 #ov h1{font-size:34px;margin:0 0 6px;color:#ff5a64}#ov p{margin:6px auto 18px;max-width:300px;color:#cfcbef;font-size:15px;line-height:1.4}
 #ov input{font:inherit;font-size:18px;text-align:center;border:2px solid #4a4690;border-radius:20px;background:#1b1850;color:#fff;padding:9px 14px;width:220px;max-width:80vw;margin:4px 0;outline:none}#sw{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:10px 0 14px}#sw i{width:34px;height:34px;border-radius:50%;border:3px solid transparent;display:block}#sw i.on{border-color:#fff}#ms{font-size:13px;color:#9a96c8;min-height:18px;margin:0 0 12px}#ov button{font:inherit;font-size:20px;font-weight:800;color:#fff;background:var(--purple);border:0;border-radius:28px;padding:12px 34px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.3)}
@@ -22,67 +22,99 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #x{position:fixed;right:8px;top:calc(8px + env(safe-area-inset-top,0px));width:36px;height:36px;border:0;border-radius:50%;background:var(--pill);color:#fff;font-size:18px}
 #top{left:auto;right:52px;transform:none;gap:5px}.pill{font-size:14px;padding:4px 9px;gap:5px}.orb{width:14px;height:14px}
 #lb{max-width:150px}
+#ov{z-index:10}#ov>div{max-width:340px;width:100%}#ov .alt{display:block;margin:12px auto 0;background:transparent;border:2px solid #4a4690;font-size:15px;padding:8px 22px;box-shadow:none;color:#cfcbef}#st,#x{z-index:20}
+#kt{position:fixed;left:50%;top:26%;transform:translateX(-50%);font-size:22px;font-weight:800;color:#ffd34d;text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .3s;z-index:6;white-space:nowrap}#kt.on{opacity:1}
 </style></head><body>
 <canvas id="c"></canvas>
 <div id="lb"></div>
-<div id="top"><div class="pill">🏆 <span id="sc">0</span></div><div class="pill"><span id="ar">0</span><i class="orb"></i></div></div>
+<div id="top"><div class="pill">🏆 <span id="sc">0</span></div><div class="pill"><span id="ar">0</span><i class="orb"></i></div><div class="pill">⚔️ <span id="kl">0</span></div></div>
 <div id="boost"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l7-7 7 7M5 20l7-7 7 7"/></svg></div>
 <canvas id="mm" width="168" height="168"></canvas>
 <div id="st"></div><button id="x">✕</button>
+<div id="kt"></div>
+<div id="ov"><div><h1>🐍 Tentacle Snake</h1><p id="ms"></p><input id="nmi" maxlength="12" placeholder="Apna naam likho" autocomplete="off"><br><button id="gob">Play</button><button id="nwb" class="alt" style="display:none">Naya game</button></div></div>
 <script>
 const cv=document.getElementById('c'),ctx=cv.getContext('2d'),mm=document.getElementById('mm'),mx=mm.getContext('2d');
 let W,H,D=Math.min(devicePixelRatio||1,2);
 function rs(){W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D}
 addEventListener('resize',rs);rs();
-const R=2800,S=9,BOTS=14,FOOD=1250,BIGF=34,V=250,VB=430,TURN=5.6,rnd=(a,b)=>a+Math.random()*(b-a);
-const NAMES=['Kip','Scott','Tom59587','Anoor','Quick','Zed','Mira','Bolt','Nova','Rex','Ali','Sana','Hamza','Zara','Omar','Hina','Faiz','Noor'];
+const R=5500,S=9,BOTS=36,FOOD=4300,BIGF=120,V=250,VB=430,TURN=5.6,rnd=(a,b)=>a+Math.random()*(b-a);
+const NA=['Ali','Sana','Hamza','Zara','Omar','Hina','Faiz','Noor','Bilal','Ayesha','Usman','Maha','Danish','Iqra','Talha','Rida','Saad','Laiba','Waqar','Eman','Kashif','Dua','Raza','Mahnoor','Shan','Areeb','Fatima','Jawad','Sidra','Haris','Kip','Scott','Zed','Mira','Bolt','Nova','Rex','Anoor','Zoro','Luffy','Naruto','Tiger','Falcon','Ghost','Blaze','Viper','Cobra','Joker','Pixel','Turbo','Ninja','Storm','Ace','Max','Leo','Sam','Zain','Hadi','Sara','Aiza','Zoya','Arham','Ayan','Rafay','Hassan','Moiz','Anas','Fahad','Kiran','Sumbal','Rabia','Ahmed','Umar','Yasir','Adnan','Shahid','Imran','Nida','Aqsa','Hira','Mehwish','Laila','Rayan','Dani','Mia','Jack','Liam','Emma','Ryan','Kai','Neo','Zeus','Thor','Loki','Echo','Zen','Orbit','Comet','Rocket','Shadow','Wolf','Hawk','Bear','Panda','Mango','Cookie','Chotu','Lala','Bhola','Gudu','Pappu','Munna'],PRE=['Pro','Mr','King','Dark','Fire','Ice','Cool','Super','Mega','Epic','Fast','Lucky','Wild','Sky','Red','Blue'];
+/* har bar naya naam: bots ko har nayi zindagi par naya naam milta hai */
+function newName(){const used=new Set(snakes.map(x=>x.name));let n='';for(let t=0;t<40;t++){const r=Math.random(),w=NA[Math.floor(Math.random()*NA.length)];
+ n=(r<.45?w:r<.7?w+Math.floor(rnd(1,99)):r<.88?PRE[Math.floor(Math.random()*PRE.length)]+w:w+Math.floor(rnd(100,9999))).slice(0,12);if(!used.has(n))return n}return n}
+const SK='tsnake_save_v1',NK='tsnake_name',BK='tsnake_best';let best=0;
 const HUES=[200,280,40,150,320,60,180,100,240,10,300],botHue=i=>HUES[i]!==undefined?HUES[i]:(i*47+20)%360;
-let snakes=[],foods=[],pl,state='menu',arrows=0,aim=0,lbT=0;
-const stars=Array.from({length:1400},()=>({x:rnd(-R-500,R+500),y:rnd(-R-500,R+500),s:rnd(1,2.6),c:Math.random()<.2?`hsl(${rnd(0,360)},90%,65%)`:'rgba(255,255,255,.55)'}));
-const rad=s=>8+Math.min(14,s.pts.length*0.04);
-function mk(bot,name,hue,n){const a=bot?rnd(0,6.28):(HOST?3.14:0),d=bot?rnd(500,R-300):300,x=Math.cos(a)*d,y=Math.sin(a)*d,g=rnd(0,6.28);
- const s={bot,name,hue,ang:g,want:g,pts:[],grow:0,boost:false,dead:false,tmr:0,drop:0,respawn:0,aura:0};
+let snakes=[],foods=[],pl,state='menu',arrows=0,aim=0,lbT=0,fc=0,hold=true;
+const stars=Array.from({length:4200},()=>({x:rnd(-R-500,R+500),y:rnd(-R-500,R+500),s:rnd(1,2.6),c:Math.random()<.2?`hsl(${rnd(0,360)},90%,65%)`:'rgba(255,255,255,.55)'}));
+const rad=s=>8+Math.min(30,(s.len||s.pts.length)*0.075);
+function mk(bot,name,hue,n){const a=bot?rnd(0,6.28):(HOST?3.14:0),d=bot?Math.sqrt(rnd(.01,1))*(R-400):300,x=Math.cos(a)*d,y=Math.sin(a)*d,g=rnd(0,6.28);
+ const s={bot,name,hue,ang:g,want:g,pts:[],grow:0,boost:false,dead:false,tmr:0,drop:0,respawn:0,aura:0,chk:0,ph:Math.floor(rnd(0,3)),kills:0,killer:null};
  for(let i=0;i<n;i++)s.pts.push({x:x-Math.cos(g)*i*S,y:y-Math.sin(g)*i*S});return s}
 function addFood(x,y,v,big){foods.push({x,y,v,big,h:rnd(0,360)})}
 function rndFood(big){const a=rnd(0,6.28),d=Math.sqrt(Math.random())*(R-40);addFood(Math.cos(a)*d,Math.sin(a)*d,big?3:1,big)}
 function start(){snakes=[];foods=[];arrows=0;
  spawn();snakes.push(pl);
- NAMES.slice(0,HOST?BOTS:0).forEach((n,i)=>{if(n==='Quick')n='Zoro';const b=mk(true,n,botHue(i),Math.floor(rnd(15,90)));if(i===1){b.aura=1;b.hue=275}snakes.push(b)});
+ for(let i=0;i<(HOST?BOTS:0);i++){const b=mk(true,newName(),botHue(i),Math.floor(rnd(15,90)));if(i===1){b.aura=1;b.hue=275}snakes.push(b)}
  for(let i=0;i<FOOD;i++)rndFood(false);for(let i=0;i<BIGF;i++)rndFood(true);
  state='play'}
-function spawn(){const n=mk(false,myName,HOST?355:210,24);n.safe=2.5;n.no=HOST?1:2;pl?Object.assign(pl,n):pl=n;pl.life=(pl.life||0)+1;aim=pl.ang;arrows=0}
-function die(s){s.dead=true;s.respawn=3;for(let i=0;i<s.pts.length;i+=3)addFood(s.pts[i].x+rnd(-8,8),s.pts[i].y+rnd(-8,8),1.5,false)}
+function spawn(){const n=mk(false,myName,HOST?355:210,24);n.safe=3.5;n.no=HOST?1:2;pl?Object.assign(pl,n):pl=n;pl.life=(pl.life||0)+1;aim=pl.ang;arrows=0}
+function dropFoods(p,step,v,jit){for(let i=0;i<p.length;i+=step)addFood(p[i].x+rnd(-jit,jit),p[i].y+rnd(-jit,jit),v,false)}
+/* jitna bara snake, utne zyada aur bade dots */
+function die(s){s.dead=true;s.respawn=3;
+ const L=s.len||s.pts.length,k=s.killer,step=L>350?1:2,v=+(1+Math.min(2,L/200)).toFixed(2),j=Math.round(rad(s)*.7);s.killer=null;
+ if(k&&!k.peer){k.kills=(k.kills||0)+1;if(k===pl)toast('⚔️ Kill! '+pl.kills)}
+ dropFoods(s.pts,step,v,j);
+ if(s===pl){bestUp(score(s));try{localStorage.removeItem(SK)}catch(e){}}
+ if(s===pl||s.bot)sendDeath(s,k,step,v,j)}
+/* maut ke dots samne wale ke screen par bhi: usi jagah dots bante hain taake wo bhi kha sake */
+function sendDeath(s,k,step,v,j){const st=Math.max(1,Math.ceil(s.pts.length/70)),a=[];for(let i=0;i<s.pts.length&&a.length<140;i+=st)a.push(Math.round(s.pts[i].x),Math.round(s.pts[i].y));
+ const ev={t:'d',e:Math.random().toString(36).slice(2,8),a,m:st,st:step,v,j,by:k?(k.no||0):0};post('c',ev);setTimeout(()=>post('c',ev),700)}
+function expandPts(a,m,max){m=Math.max(1,Math.min(60,m|0||1));const q=[];for(let i=0;i+1<a.length&&i<max;i+=2){const x=+a[i]||0,y=+a[i+1]||0;q.push({x,y});if(i+3<a.length&&i+3<max){const dx=a[i+2]-x,dy=a[i+3]-y;for(let j=1;j<m;j++)q.push({x:x+dx*j/m,y:y+dy*j/m})}}return q}
+const seenEv={};
+function onEv(d){if(!d||d.t!=='d'||!Array.isArray(d.a)||!d.e||seenEv[d.e])return;seenEv[d.e]=1;const ks=Object.keys(seenEv);if(ks.length>60)delete seenEv[ks[0]];
+ dropFoods(expandPts(d.a,+d.m||1,160),Math.max(1,Math.min(3,d.st|0||2)),Math.max(.5,Math.min(3.5,+d.v||1.5)),Math.max(4,Math.min(40,+d.j||10)));
+ if(d.by&&d.by===pl.no&&!pl.dead&&!hold){pl.kills=(pl.kills||0)+1;toast('⚔️ Kill! '+pl.kills)}}
+let ktT=0;function toast(t){const e=document.getElementById('kt');e.textContent=t;e.classList.add('on');clearTimeout(ktT);ktT=setTimeout(()=>e.classList.remove('on'),1400)}
 const score=s=>Math.round((s.len||s.pts.length)*12+s.grow*12);
 function angd(a,b){let d=b-a;while(d>Math.PI)d-=6.283;while(d<-Math.PI)d+=6.283;return d}
-function ai(s,dt){s.tmr-=dt;const h=s.pts[0];
- if(s.tmr<=0){s.tmr=rnd(.2,.5);let best=1e9,t=null;for(const f of foods){const d=(f.x-h.x)**2+(f.y-h.y)**2;if(d<best&&d<122500){best=d;t=f}}
-  s.want=t?Math.atan2(t.y-h.y,t.x-h.x):s.want+rnd(-.9,.9)}
+function ai(s,dt){s.tmr-=dt;s.chk-=dt;const h=s.pts[0];
+ if(s.tmr<=0){s.tmr=rnd(.3,.8);let best=1e9,t=null;for(const f of foods){const dx=f.x-h.x,dy=f.y-h.y;if(dx>300||dx<-300||dy>300||dy<-300)continue;const d=dx*dx+dy*dy;if(d<best&&d<90000){best=d;t=f}}
+  s.want=t?Math.atan2(t.y-h.y,t.x-h.x):s.want+rnd(-1.1,1.1)}
  if(Math.hypot(h.x,h.y)>R-160)s.want=Math.atan2(-h.y,-h.x);
- const ax=h.x+Math.cos(s.ang)*50,ay=h.y+Math.sin(s.ang)*50;
- for(const o of snakes){if(o===s||o.dead)continue;for(let i=0;i<o.pts.length;i+=2){const p=o.pts[i];if((p.x-ax)**2+(p.y-ay)**2<2800){s.want=s.ang+(angd(s.ang,Math.atan2(p.y-h.y,p.x-h.x))>0?-1.6:1.6);s.tmr=.25;i=1e9;o.hit=1}}}
+ /* bots thore laparwah hain: rukawat ko kabhi kabhi dekhte hain, isliye jaldi out hote hain */
+ if(s.chk<=0){s.chk=rnd(.12,.34);
+  const ax=h.x+Math.cos(s.ang)*44,ay=h.y+Math.sin(s.ang)*44;
+  for(const o of snakes){if(o===s||o.dead)continue;for(let i=0;i<o.pts.length;i+=2){const p=o.pts[i];if((p.x-ax)**2+(p.y-ay)**2<2000){s.want=s.ang+(angd(s.ang,Math.atan2(p.y-h.y,p.x-h.x))>0?-1.4:1.4);s.tmr=.25;i=1e9;o.hit=1}}}}
  s.boost=false}
 function upd(dt){
- while(foods.filter(f=>!f.big).length<FOOD)rndFood(false);
- if(foods.filter(f=>f.big).length<BIGF)rndFood(true);
+ fc++;
+ let nF=0,nB=0;for(const f of foods){if(f.big)nB++;else nF++}
+ while(nF++<FOOD)rndFood(false);
+ if(nB<BIGF)rndFood(true);
+ if(foods.length>FOOD+BIGF+3500)foods.splice(0,foods.length-(FOOD+BIGF+3500));
  for(const s of snakes){
   if(s.peer){glide(s,dt);continue}
-  if(s.dead){if((s.respawn-=dt)<=0){if(s.bot){Object.assign(s,mk(true,s.name,s.hue,20));s.aura=s.hue===275?1:0}else spawn()}continue}
+  if(s===pl&&hold){s.safe=3;continue}
+  if(s.dead){if((s.respawn-=dt)<=0){if(s.bot){Object.assign(s,mk(true,newName(),s.hue,20));s.aura=s.hue===275?1:0}else spawn()}continue}
   if(s.safe>0)s.safe-=dt;
   if(s.bot)ai(s,dt);else s.want=aim;
   s.boost=s.bot?false:(boostOn&&s.pts.length>12);
-  const da=angd(s.ang,s.want);s.ang+=Math.max(-TURN*dt,Math.min(TURN*dt,da));
-  const v=s.boost?VB:V,p=s.pts;p[0].x+=Math.cos(s.ang)*v*dt;p[0].y+=Math.sin(s.ang)*v*dt;
+  const da=angd(s.ang,s.want),tr=TURN*(s.bot?.75:1)*dt;s.ang+=Math.max(-tr,Math.min(tr,da));
+  const v=s.boost?VB:(s.bot?V*.88:V),p=s.pts;p[0].x+=Math.cos(s.ang)*v*dt;p[0].y+=Math.sin(s.ang)*v*dt;
   for(let i=1;i<p.length;i++){const dx=p[i].x-p[i-1].x,dy=p[i].y-p[i-1].y,d=Math.hypot(dx,dy);if(d>S){p[i].x=p[i-1].x+dx/d*S;p[i].y=p[i-1].y+dy/d*S}}
   if(s.grow>=1){s.grow--;const l=p[p.length-1];p.push({x:l.x,y:l.y})}
   if(s.boost&&(s.drop+=dt)>.22){s.drop=0;const l=p.pop();addFood(l.x,l.y,.8,false)}
   const h=p[0],r=rad(s);
-  for(let i=foods.length-1;i>=0;i--){const f=foods[i],rr=r+(f.big?16:8)+8;
-   if((f.x-h.x)**2+(f.y-h.y)**2<rr*rr){s.grow+=f.v*0.25;if(f.big&&s===pl)arrows++;foods.splice(i,1)}}
+  if(!s.bot||(fc+s.ph)%3===0)for(let i=foods.length-1;i>=0;i--){const f=foods[i],rr=r+(f.big?18:10)+(s.bot?8:14),dx=f.x-h.x,dy=f.y-h.y;
+   if(dx>rr||dx<-rr||dy>rr||dy<-rr)continue;
+   if(dx*dx+dy*dy<rr*rr){if(!(s.bot&&p.length>300))s.grow+=f.v*(s.bot?.35:.8);if(f.big&&s===pl)arrows++;foods.splice(i,1)}}
   if(Math.hypot(h.x,h.y)>R){die(s);continue}
-  outer:for(const o of s.safe>0?[]:snakes){if(o===s||o.dead)continue;const lim=(r*.9+rad(o)*.8)**2;
+  outer:for(const o of s.safe>0?[]:snakes){if(o===s||o.dead)continue;const q0=o.pts[0],ex=o.pts.length*S+60;if(Math.abs(q0.x-h.x)>ex||Math.abs(q0.y-h.y)>ex)continue;
+   let lim=(r*.9+rad(o)*.8)**2;if(s.bot)lim*=1.3;else if(s===pl&&!o.no)lim*=.7;
    /* asli dost se aamne-saamne takkar: chhota (ya barabar) wala out, bots ke liye purana rule */
    const i0=(s===pl&&o.peer&&o.no&&p.length<=(o.len||0))?0:2;
-   for(let i=i0;i<o.pts.length;i++){const q=o.pts[i];if((q.x-h.x)**2+(q.y-h.y)**2<lim){die(s);break outer}}}
+   for(let i=i0;i<o.pts.length;i++){const q=o.pts[i];if((q.x-h.x)**2+(q.y-h.y)**2<lim){s.killer=o;die(s);break outer}}}
   /* ULTA CHECK: dost ka sar meri body se laga (meri screen par) to usko bhi out karo.
      Lag ki wajah se dost ki screen par shayad takkar na dikhe, isliye dono taraf se detect hota hai */
   if(s===pl&&!s.dead&&s.safe<=0)for(const o of snakes){if(!o.peer||!o.no||o.dead||o.sf||o.hitL===o.life)continue;
@@ -90,16 +122,16 @@ function upd(dt){
    for(let i=2;i<p.length;i++){if((p[i].x-q0.x)**2+(p[i].y-q0.y)**2<lim){o.hitL=o.life;kq={life:o.life,n:6};break}}}
  }
  if((lbT-=dt)<=0){lbT=.3;lb()}
- document.getElementById('sc').textContent=pl.dead?score(pl):score(pl);document.getElementById('ar').textContent=arrows}
+ document.getElementById('sc').textContent=pl.dead?score(pl):score(pl);document.getElementById('ar').textContent=arrows;document.getElementById('kl').textContent=pl.kills||0}
 function lb(){const a=snakes.filter(s=>!s.dead).sort((x,y)=>score(y)-score(x));
  const rank=a.indexOf(pl)+1;let h='';
- a.forEach((s,i)=>{if(i>4&&!s.no)return;h+=`<div style="color:${s===pl?'#ff6670':'#fff'}"><span>${i+1}</span><span>${esc(s.name)}</span><span style="color:hsl(${(i*60+20)},90%,65%)">${score(s)}</span></div>`});
+ a.forEach((s,i)=>{if(i>4&&!s.no)return;h+=`<div style="color:${s===pl?'#ff6670':'#fff'}"><span>${i+1}</span><span>${i===0?'👑 ':''}${esc(s.name)}</span><span style="color:hsl(${(i*60+20)},90%,65%)">${score(s)}</span></div>`});
  if(0)h+=`<div style="color:#ff6670"><span>${rank}</span><span>${esc(pl.name)}</span><span>${score(pl)}</span></div>`;
  h+=`<div style="color:#aaa">${rank||'-'}/${a.length}</div>`;document.getElementById('lb').innerHTML=h}
 function circ(x,y,r){ctx.beginPath();ctx.arc(x,y,r,0,6.2832);ctx.fill()}
 function draw(){
  ctx.setTransform(D,0,0,D,0,0);ctx.fillStyle='#0c0b2e';ctx.fillRect(0,0,W,H);
- const king=getKing(),c=pl.pts[0],z=Math.max(.5,.9/(1+pl.pts.length/500));
+ const king=getKing(),c=pl.pts[0],z=Math.max(.4,.9/(1+pl.pts.length/450));
  ctx.translate(W/2,H/2);ctx.scale(z,z);ctx.translate(-c.x,-c.y);
  const vw=W/2/z+40,vh=H/2/z+40,vis=(x,y)=>Math.abs(x-c.x)<vw&&Math.abs(y-c.y)<vh;
  for(const s of stars){if(!vis(s.x,s.y))continue;ctx.fillStyle=s.c;ctx.fillRect(s.x,s.y,s.s,s.s)}
@@ -107,10 +139,17 @@ function draw(){
  for(const f of foods){if(!vis(f.x,f.y))continue;
   if(f.big){ctx.fillStyle='rgba(140,255,60,.28)';circ(f.x,f.y,28);ctx.fillStyle='#7ddc1f';circ(f.x,f.y,17);
    ctx.strokeStyle='#0d3b00';ctx.lineWidth=3.5;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(f.x-6,f.y+6);ctx.lineTo(f.x+6,f.y-6);ctx.moveTo(f.x-1,f.y-6);ctx.lineTo(f.x+6,f.y-6);ctx.lineTo(f.x+6,f.y+1);ctx.stroke()}
-  else{const col=`hsl(${f.h},95%,62%)`;ctx.globalAlpha=.3;ctx.fillStyle=col;circ(f.x,f.y,10);ctx.globalAlpha=1;circ(f.x,f.y,5)}}
+  else{const col=`hsl(${f.h},95%,62%)`;ctx.globalAlpha=.3;ctx.fillStyle=col;const fr=3.4+Math.min(4,f.v)*1.5;circ(f.x,f.y,fr*2);ctx.globalAlpha=1;circ(f.x,f.y,fr)}}
  for(const s of snakes){if(s.dead)continue;const p=s.pts,r=rad(s),h=p[0];
   const base=`hsl(${s.hue},${s.hue===355?'72%,46%':'75%,48%'})`,ring=`hsl(${(s.hue+70)%360},${s.hue===355?'66%,50%':'85%,62%'})`;
   if(s.aura){const g=ctx.createRadialGradient(h.x,h.y,0,h.x,h.y,r*4);g.addColorStop(0,'rgba(140,60,255,.95)');g.addColorStop(.7,'rgba(140,60,255,.7)');g.addColorStop(1,'rgba(140,60,255,0)');ctx.fillStyle=g;circ(h.x,h.y,r*4)}
+  const KL=Math.min(10,s.kills||0);
+  if(KL>0){/* jitne zyada kill, utna zyada glow; 10 kill par rainbow glow */
+   const gh=(s.hue+70+(KL>=10?performance.now()/18:0))%360,gl=KL/10,pu=KL>=5?.85+.15*Math.sin(performance.now()/180):1;
+   ctx.fillStyle=`hsl(${gh},100%,62%)`;ctx.globalAlpha=(.07+.15*gl)*pu;
+   for(let i=p.length-1;i>=0;i-=(KL<4?2:1)){const q=p[i];if(vis(q.x,q.y))circ(q.x,q.y,r*(1.5+.9*gl))}
+   ctx.globalAlpha=1;
+   if(KL>=2){const gr=r*(2.4+.4*KL),g=ctx.createRadialGradient(h.x,h.y,r*.5,h.x,h.y,gr),cc=`hsla(${gh},100%,65%,`;g.addColorStop(0,cc+(.3+.04*KL)*pu+')');g.addColorStop(1,cc+'0)');ctx.fillStyle=g;circ(h.x,h.y,gr)}}
   for(let i=p.length-1;i>=0;i--){const q=p[i];if(!vis(q.x,q.y))continue;
    ctx.fillStyle=base;circ(q.x,q.y,r);ctx.strokeStyle=ring;ctx.lineWidth=r*.42;ctx.beginPath();ctx.arc(q.x,q.y,r*.58,0,6.2832);ctx.stroke();
    ctx.fillStyle=base;circ(q.x,q.y,r*.2)}
@@ -125,10 +164,15 @@ function draw(){
  for(const s of snakes){if(s.dead)continue;const q=s.pts[0],X=84+q.x/R*78,Y=84+q.y/R*78;
   mx.fillStyle=s.no?(s.no===1?'#ff3b47':'#2fb4ff'):'rgba(255,255,255,.5)';mx.beginPath();mx.arc(X,Y,s.no?11:3,0,6.2832);mx.fill();
   if(s.no){mx.fillStyle='#fff';mx.font='bold 16px sans-serif';mx.textAlign='center';mx.textBaseline='middle';mx.fillText(s.no,X,Y+1)}}
+ if(king){const q=king.pts[0],X=84+q.x/R*78,Y=84+q.y/R*78;
+  if(!king.no){mx.fillStyle='#ffd34d';mx.beginPath();mx.arc(X,Y,5,0,6.2832);mx.fill()}
+  mx.strokeStyle='#ffd34d';mx.lineWidth=3;mx.beginPath();mx.arc(X,Y,king.no?13:8,0,6.2832);mx.stroke();
+  mx.font='26px serif';mx.textAlign='center';mx.textBaseline='bottom';mx.fillText('👑',X,Y-(king.no?10:6));mx.textBaseline='middle'}
  ctx.setTransform(D,0,0,D,0,0);ctx.textAlign='center';ctx.font='bold 14px Trebuchet MS';
  if(J){ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(J.x,J.y,30,0,6.2832);ctx.stroke();ctx.fillStyle='rgba(255,255,255,.35)';circ(J.cx,J.cy,13)}
  const f=snakes.find(s=>s.peer&&s.no&&!s.dead);
  if(f){const q=f.pts[0],dx=q.x-c.x,dy=q.y-c.y;if(Math.abs(dx)*z>W/2||Math.abs(dy)*z>H/2){const g=Math.atan2(dy,dx),m=Math.min(W,H)*.36;ctx.fillStyle=f.no===1?'#ff6670':'#5cc8ff';ctx.fillText('P'+f.no+' '+Math.round(Math.hypot(dx,dy)/10)+'m',W/2+Math.cos(g)*m,H/2+Math.sin(g)*m)}}
+ if(king&&king!==pl&&!king.dead){const q=king.pts[0],dx=q.x-c.x,dy=q.y-c.y;if(Math.abs(dx)*z>W/2||Math.abs(dy)*z>H/2){const g=Math.atan2(dy,dx),m=Math.min(W,H)*.3;ctx.fillStyle='#ffd34d';ctx.fillText('👑 '+Math.round(Math.hypot(dx,dy)/10)+'m',W/2+Math.cos(g)*m,H/2+Math.sin(g)*m)}}
  if(!pl.dead&&Math.hypot(c.x,c.y)>R-300){ctx.fillStyle='#ffd34d';ctx.fillText('⚠ Limit qareeb hai, wapas muro!',W/2,H*.22)}
  if(pl.dead){ctx.font='bold 22px Trebuchet MS';ctx.fillStyle='#fff';ctx.fillText('Out! Zero se dobara…',W/2,H*.4)}}
 let last=performance.now(),boostOn=false;
@@ -146,19 +190,20 @@ addEventListener('keydown',e=>{if(e.code==='Space')boostOn=true});addEventListen
 const [role,nm]=location.hash.slice(1).split(',');
 let HOST=role!=='guest',myName=decodeURIComponent(nm||'Player').slice(0,12),myHue=355,lastSend=0,seq=0,got=0,lastSeq=0,rem={};
 const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),$=id=>document.getElementById(id);
-function getKing(){let k=null;for(const s of snakes)if(!s.dead&&(!k||s.pts.length>k.pts.length))k=s;return k}
+function getKing(){let k=null;for(const s of snakes)if(!s.dead&&(!k||score(s)>score(k)))k=s;return k}
 const post=(t,d)=>parent.postMessage({dcg:t,d},location.origin==='null'?'*':location.origin);
-function pack(s,max,st){st=st||3;const o=[];for(let i=0;i<s.pts.length&&o.length<max;i+=st)o.push(Math.round(s.pts[i].x),Math.round(s.pts[i].y));return{n:s.name,h:s.hue,a:+s.ang.toFixed(2),l:s.pts.length,p:o,d:s.dead?1:0,v:s.life||0,sf:s.safe>0?1:0,bo:s.boost?1:0,m:st}}
+function pack(s,max,st){st=st||3;const o=[];for(let i=0;i<s.pts.length&&o.length<max;i+=st)o.push(Math.round(s.pts[i].x),Math.round(s.pts[i].y));return{n:s.name,h:s.hue,a:+s.ang.toFixed(2),l:s.pts.length,p:o,d:s.dead?1:0,v:s.life||0,sf:s.safe>0?1:0,bo:s.boost?1:0,kl:s.kills||0,m:st}}
 let kq={life:0,n:0};
 /* SLOW NET MODE: rtt (ping) zyada ho to kam data, kam baar bhejo; samne wale ka snake extrapolate hota hai isliye atakta nahi */
 let lite=0,sendGap=125,rtt=0,lastTs=0,lastTsAt=0,pktN=0;
-function send(){const k=kq.n>0?(kq.n--,kq.life):0,n=++pktN,G=lite?4:2,now=performance.now();
- let b=null;if(HOST){b=[];snakes.filter(s=>s.bot).forEach((s,i)=>{if(i%G===n%G)b.push([i,pack(s,lite?36:60,lite?6:3)])})}
+function send(){const k=kq.n>0?(kq.n--,kq.life):0,n=++pktN,G=Math.max(1,Math.ceil(BOTS/(lite?4:9))),now=performance.now();
+ let b=null;if(HOST){b=[];const fr=snakes.find(s=>s.peer&&s.no&&!s.dead),hp=pl.pts[0],fp=fr&&fr.pts[0],near=s=>{const h=s.pts[0];return Math.hypot(h.x-hp.x,h.y-hp.y)<1700||(fp&&Math.hypot(h.x-fp.x,h.y-fp.y)<1700)};
+  snakes.filter(s=>s.bot).forEach((s,i)=>{if(i%G===n%G)b.push([i,near(s)?pack(s,lite?36:60,lite?6:3):pack(s,16,8)])})}
  post('s',{q:++seq,k,L:lite,ts:Math.round(now),ec:lastTs,eh:lastTs?Math.round(now-lastTsAt):0,me:pack(pl,lite?70:130,lite?6:3),b})}
 function unpack(a,m){m=Math.max(1,Math.min(8,m|0||3));const q=[];for(let i=0;i+1<a.length&&i<140;i+=2){const x=+a[i]||0,y=+a[i+1]||0;q.push({x,y});if(i+3<a.length){const dx=a[i+2]-x,dy=a[i+3]-y;for(let j=1;j<m;j++)q.push({x:x+dx*j/m,y:y+dy*j/m})}}return q}
 function remote(key,g,no){const t=unpack(g.p||[],+g.m||3);if(!t.length)return;let s=rem[key];
  if(!s||s.dead&&!g.d||Math.hypot(t[0].x-s.pts[0].x,t[0].y-s.pts[0].y)>700)s=rem[key]={pts:t.map(p=>({...p}))};
- Object.assign(s,{peer:true,no,tg:t,rt:performance.now(),bo:+g.bo||0,len:+g.l||t.length,name:String(g.n||'Dost').slice(0,12),hue:((+g.h||0)%360+360)%360,ang:+g.a||0,dead:!!g.d,grow:0,life:+g.v||0,sf:!!g.sf})}
+ Object.assign(s,{peer:true,no,tg:t,rt:performance.now(),bo:+g.bo||0,len:+g.l||t.length,name:String(g.n||'Dost').slice(0,12),hue:((+g.h||0)%360+360)%360,ang:+g.a||0,dead:!!g.d,grow:0,life:+g.v||0,kills:+g.kl||0,sf:!!g.sf})}
 function glide(s,dt){const k=Math.min(1,dt*12);
  /* naya packet late ho to snake ko usi disha mein aage chalate raho (max 1 sec), phir naya packet aate hi smooth sahi jagah */
  const age=Math.min(1,Math.max(0,(performance.now()-(s.rt||0))/1000)),sp=(s.bo?VB:V)*age,ex=Math.cos(s.ang)*sp,ey=Math.sin(s.ang)*sp;
@@ -166,18 +211,35 @@ function glide(s,dt){const k=Math.min(1,dt*12);
 const sync=()=>{snakes=snakes.filter(s=>!s.peer).concat(Object.values(rem))};
 addEventListener('message',e=>{if(e.source!==parent||!e.data||!e.data.dc)return;const m=e.data;
  if(m.dc==='status'){$('st').textContent=m.d;return}
- if(m.dc==='left'){rem={};sync();if(!HOST){HOST=true;pl.no=2;NAMES.slice(0,BOTS).forEach((n,i)=>snakes.push(mk(true,n,botHue(i),30)))}$('st').textContent='Dost game se nikal gaya';return}
+ if(m.dc==='left'){rem={};sync();if(!HOST){HOST=true;pl.no=2;for(let i=0;i<BOTS;i++)snakes.push(mk(true,newName(),botHue(i),30))}$('st').textContent='Dost game se nikal gaya';return}
+ if(m.dc==='c'){onEv(m.d);return}
  const d=m.d;if(!d||!d.me||d.q<=lastSeq)return;lastSeq=d.q;got=Date.now();
  if(d.ts){lastTs=d.ts;lastTsAt=performance.now()}if(d.ec){const r=performance.now()-d.ec-(d.eh||0);if(r>0&&r<30000)rtt=rtt?rtt*.7+r*.3:r}
  remote('f',d.me,pl.no===1?2:1);
- if(d.k&&d.k===pl.life&&!pl.dead&&!(pl.safe>0)){die(pl);$('st').textContent='Dost ne tumhe out kar diya!'}
- if(!HOST&&Array.isArray(d.b)){d.b.slice(0,BOTS+2).forEach((e,i)=>{const a=Array.isArray(e);remote('b'+(a?e[0]:i),a?e[1]:e,0)});const nw=performance.now();for(const k in rem)if(k[0]==='b'&&nw-(rem[k].rt||0)>3500)delete rem[k]}
+ if(d.k&&d.k===pl.life&&!pl.dead&&!(pl.safe>0)){pl.killer=rem.f||null;die(pl);$('st').textContent='Dost ne tumhe out kar diya!'}
+ if(!HOST&&Array.isArray(d.b)){d.b.slice(0,BOTS+2).forEach((e,i)=>{const a=Array.isArray(e);remote('b'+(a?e[0]:i),a?e[1]:e,0)});const nw=performance.now();for(const k in rem)if(k[0]==='b'&&nw-(rem[k].rt||0)>7000)delete rem[k]}
  sync()});
 setInterval(()=>{const a=got?Date.now()-got:0;
  if(got&&a>15000){got=0;lastSeq=0;rem={};sync();$('st').textContent='Dost ka connection ruk gaya…';return}
  lite=lite?(rtt<250?0:1):(rtt>450?1:0);sendGap=rtt>1200?400:lite?250:125;
  if(got)$('st').textContent=a>2500?'📶 Dost ka net bohat slow hai, game chal raha hai…':(lite?'📶 Slow net mode on'+(rtt?' ('+Math.round(rtt)+'ms)':''):'')},1000);
-$('x').onclick=()=>post('close');
+$('x').onclick=()=>{writeSave();post('close')};
 let act=0;['pointerdown','pointermove','keydown'].forEach(t=>addEventListener(t,()=>{if(Date.now()-act>1000){act=Date.now();post('act')}}));
-start();lb();requestAnimationFrame(loop);
+/* ---------- SAVE: snake, score, kills, arrows save hote hain; dobara kholo to wahin se ---------- */
+function bestUp(v){if(v>best){best=v;try{localStorage.setItem(BK,String(best))}catch(e){}}}
+function readSave(){try{const j=JSON.parse(localStorage.getItem(SK)||'null');if(j&&j.v===1&&Array.isArray(j.a)&&j.a.length>=4&&j.l>=10&&Math.hypot(+j.a[0],+j.a[1])<R-150)return j}catch(e){}return null}
+function writeSave(){if(hold||!pl||pl.dead)return;try{const p=pl.pts,st=Math.max(1,Math.ceil(p.length/400)),a=[];for(let i=0;i<p.length;i+=st)a.push(Math.round(p[i].x),Math.round(p[i].y));
+ localStorage.setItem(SK,JSON.stringify({v:1,a,m:st,l:p.length,ang:+pl.ang.toFixed(3),grow:+pl.grow.toFixed(2),kills:pl.kills||0,ar:arrows,sc:score(pl)}));bestUp(score(pl))}catch(e){}}
+function restore(j){const q=expandPts(j.a,j.m,900);if(q.length<10)return false;pl.pts=q;pl.ang=pl.want=aim=+j.ang||0;pl.grow=+j.grow||0;pl.kills=j.kills|0;arrows=j.ar|0;return true}
+function menu(){const sv=readSave(),inp=$('nmi'),go=$('gob'),nw=$('nwb'),ms=$('ms');let nm0='';
+ try{best=+localStorage.getItem(BK)||0;nm0=localStorage.getItem(NK)||''}catch(e){}
+ inp.value=(nm0||myName||'').slice(0,12);
+ ms.textContent=sv?`Pichla game save hai: Score ${sv.sc|0} · ${sv.kills|0} kills — wahin se shuru hoga`+(best?` · Best ${best}`:''):(best?'Best score: '+best:'Naam likho aur Play dabao');
+ go.textContent=sv?'Continue ▶':'Play ▶';nw.style.display=sv?'block':'none';
+ function begin(fresh){const n=inp.value.trim().slice(0,12)||myName||'Player';myName=n;pl.name=n;try{localStorage.setItem(NK,n)}catch(e){}
+  pl.kills=0;if(fresh){try{localStorage.removeItem(SK)}catch(e){}}else if(sv)restore(sv);
+  hold=false;pl.safe=3.5;$('ov').style.display='none'}
+ go.onclick=()=>begin(false);nw.onclick=()=>begin(true);inp.onkeydown=e=>{if(e.key==='Enter')begin(false)}}
+setInterval(writeSave,2000);addEventListener('pagehide',writeSave);document.addEventListener('visibilitychange',()=>{if(document.hidden)writeSave()});
+start();menu();lb();requestAnimationFrame(loop);
 </script></body></html>
