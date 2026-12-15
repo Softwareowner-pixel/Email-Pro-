@@ -24,6 +24,7 @@ header{background:#008069;color:#fff;padding:8px 4px 8px 8px;display:flex;align-
 .hd b{display:block;font-size:15.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hd small{display:block;font-size:11.5px;opacity:.9;height:15px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hd small.ty{color:#d9fdd3;font-weight:600}
+.hd small.gl{color:#b9f6ca;font-weight:700;animation:glp 1.3s ease-in-out infinite}@keyframes glp{50%{opacity:.55}}
 #more{background:none;border:0;color:#fff;font-size:22px;width:26px;height:36px;padding:0;flex:none;border-radius:50%;line-height:1}
 #more:active{background:rgba(255,255,255,.15)}
 
@@ -1130,7 +1131,7 @@ function setStatus(){
   else{
     var tx=conn;
     if(conn==='online'||!conn){ tx=peerStatus(now); }
-    st.textContent=tx;st.className='';
+    st.textContent=tx;st.className=/^🎮/.test(tx)?'gl':'';
   }
   $('ttl').textContent=(peer&&!maskOn)?peer.name:'Dost Chat'; $('avt').textContent=(peer&&!maskOn)?peer.name.charAt(0).toUpperCase():'💬';
   if(maskOn){st.textContent='';st.className='';}
@@ -1464,6 +1465,7 @@ function lsLabel(ts){
   return d.toLocaleDateString([],{day:'numeric',month:'short'})+', '+t;
 }
 function peerStatus(now){
+  var gl=window.gameLive&&gameLive(); if(gl)return gl;   /* dost game mein ha to LIVE */
   if(pst.on&&pst.at&&now-pst.at<26000)return 'online';
   if(!pst.hasPs&&pst.legacyAt&&now-pst.legacyAt<20000)return 'online';   /* dost ke paas purana version ho to */
   return pst.ts?lsLabel(pst.ts):'';
@@ -1557,9 +1559,11 @@ function MultiMqtt(id){
   Object.defineProperty(self,'connected',{get:any});
   Object.defineProperty(self,'reconnecting',{get:function(){return cons.some(function(c){return c.reconnecting});}});
   self.on=function(n,f){ (hs[n]=hs[n]||[]).push(f); return self; };
+  self.buffered=function(){ var m=0; cons.forEach(function(c){ try{ var b=c.stream.socket.bufferedAmount||0; if(b>m)m=b; }catch(e){} }); return m; };
   self.publish=function(topic,msg,opts,cb,ack){
-    var sent=false, acked=false;
-    cons.forEach(function(c){ if(c.connected){ sent=true; try{ c.publish(topic,msg,opts,ack?function(err){ if(!err&&!acked){ acked=true; try{ack();}catch(e){} } }:undefined); }catch(e){} } });
+    var sent=false, acked=false, only=(opts&&opts.via!==undefined)?(opts.via%cons.length):-1;
+    if(only>=0&&!cons[only].connected)only=-1;
+    cons.forEach(function(c,ci){ if(only>=0&&ci!==only)return; if(c.connected){ sent=true; try{ c.publish(topic,msg,opts,ack?function(err){ if(!err&&!acked){ acked=true; try{ack();}catch(e){} } }:undefined); }catch(e){} } });
     if(!sent&&opts&&opts.qos===1){ outbox.push({t:topic,m:msg,o:opts}); if(outbox.length>300)outbox.shift(); }
     if(cb)try{cb()}catch(e){}
     return self;

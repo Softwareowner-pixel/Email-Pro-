@@ -1,0 +1,117 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>VS</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<style>
+html,body{margin:0;height:100%;background:#120f2a;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;font-family:system-ui,sans-serif;color:#fff}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#x{position:fixed;right:8px;top:calc(8px + env(safe-area-inset-top,0px));width:36px;height:36px;border:0;border-radius:50%;background:#3a3768;color:#fff;font-size:18px;z-index:2}
+#st{position:fixed;left:0;right:0;top:calc(10px + env(safe-area-inset-top,0px));text-align:center;font-size:13px;font-weight:700;pointer-events:none;text-shadow:0 1px 3px #000;padding:0 50px}
+#re{position:fixed;left:50%;top:62%;transform:translateX(-50%);display:none;border:0;border-radius:22px;padding:12px 22px;font-size:18px;font-weight:800;background:#ffd34d;color:#111;z-index:2}
+</style></head><body>
+<canvas id="c"></canvas><div id="st"></div><button id="x">✕</button><button id="re">↻ Dobara</button>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),ctx=cv.getContext('2d');
+const [role,nm,G]=location.hash.slice(1).split(','),HOST=role!=='guest',PONG=G!=='tap';
+const post=(t,d)=>parent.postMessage({dcg:t,d:d},'*');
+let W,H,D=Math.min(devicePixelRatio||1,2);
+function rs(){W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D}addEventListener('resize',rs);rs();
+const now=()=>performance.now();
+let seq=0,lastSeq=0,got=0,gone=0,lastSend=0,rqSeen=0,rq=0,act=0;
+const bump=()=>{if(Date.now()-act>1000){act=Date.now();post('act')}};
+/* shared: sc[0]=host score, sc[1]=guest score; res = winner (0 host, 1 guest), ph = wait|serve|cd|play|over */
+let sc=[0,0],ph='wait',res=-1,OX=0,OY=0,SC=1;
+/* ---------- PING PONG (host physics chalata hai, guest sirf apna paddle bhejta hai) ---------- */
+const FW=300,FH=500,PW=66,PT=10,BR=7,GOAL=5,YH=460,YG=40;
+let hx=150,gx=150,hxT=150,gxT=150,bx=150,by=250,bvx=0,bvy=0,sp=260,srv=0,rt=0,dir=1;
+function resetBall(){bx=150;by=250;bvx=0;bvy=0}
+function restartP(){sc=[0,0];res=-1;ph='serve';srv=now()+1500;dir=1;resetBall()}
+function bounce(px,d){sp=Math.min(520,sp*1.05);const o=Math.max(-1,Math.min(1,(bx-px)/(PW/2)));bvx=o*sp*.8;bvy=d*Math.sqrt(sp*sp-bvx*bvx)}
+function point(p){sc[p]++;resetBall();if(sc[p]>=GOAL){ph='over';res=p}else{ph='serve';srv=now()+1200;dir=p?1:-1}}
+function stepP(dt){
+ const t=now();
+ if(!HOST){hx+=(hxT-hx)*Math.min(1,dt*20);return}
+ gx+=(gxT-gx)*Math.min(1,dt*20);
+ if(!got||gone){if(ph!=='over'){ph='wait';resetBall()}return}
+ if(ph==='wait'){ph='serve';srv=t+1500;resetBall()}
+ if(ph==='serve'&&t>=srv){ph='play';sp=260;const a=(Math.random()-.5)*.8;bvx=Math.sin(a)*sp;bvy=Math.cos(a)*sp*dir}
+ if(ph==='play'){
+  const n=Math.ceil(dt/.008),h=dt/n;
+  for(let i=0;i<n&&ph==='play';i++){
+   bx+=bvx*h;by+=bvy*h;
+   if(bx<BR){bx=BR;bvx=Math.abs(bvx)}
+   if(bx>FW-BR){bx=FW-BR;bvx=-Math.abs(bvx)}
+   if(bvy>0&&by+BR>=YH&&by-BR<=YH+PT&&Math.abs(bx-hx)<=PW/2+BR){by=YH-BR;bounce(hx,-1)}
+   else if(bvy<0&&by-BR<=YG&&by+BR>=YG-PT&&Math.abs(bx-gx)<=PW/2+BR){by=YG+BR;bounce(gx,1)}
+   if(by>FH+BR*2)point(1);else if(by<-BR*2)point(0)}}}
+/* ---------- TAP RACE (har banda sirf apni taps gintta hai, host faisla karta hai) ---------- */
+const GT=60;let myN=0,opN=0,cdEnd=0,r=0,pulse=0;
+function startRound(){r++;ph='cd';cdEnd=now()+3000;myN=0;opN=0;res=-1}
+function stepT(){
+ const t=now();
+ if(HOST&&(!got||gone)){if(ph!=='over')ph='wait';return}
+ if(HOST&&ph==='wait')startRound();
+ if(ph==='cd'&&t>=cdEnd)ph='play';
+ if(HOST&&ph==='play'&&(myN>=GT||opN>=GT)){ph='over';res=myN>=GT?0:1}}
+/* ---------- network ---------- */
+function send(){
+ if(PONG){ if(HOST)post('s',{q:++seq,ph:ph,hx:+hx.toFixed(1),bx:+bx.toFixed(1),by:+by.toFixed(1),vx:+bvx.toFixed(1),vy:+bvy.toFixed(1),sc:sc,res:res});
+  else post('s',{q:++seq,gx:+gx.toFixed(1),rq:rq}) }
+ else { if(HOST)post('s',{q:++seq,r:r,ph:ph,n:myN,res:res});else post('s',{q:++seq,r:r,n:myN,rq:rq}) }}
+function recv(d){
+ if(PONG){
+  if(HOST){ if(typeof d.gx==='number')gxT=Math.max(PW/2,Math.min(FW-PW/2,d.gx)); if((d.rq|0)>rqSeen){rqSeen=d.rq|0;if(ph==='over')restartP()} }
+  else { ph=d.ph;hxT=+d.hx||150;bx=+d.bx||0;by=+d.by||0;bvx=+d.vx||0;bvy=+d.vy||0;if(Array.isArray(d.sc))sc=[d.sc[0]|0,d.sc[1]|0];res=d.res;rt=now() }
+ } else {
+  if(HOST){ if(d.r===r)opN=d.n|0; if((d.rq|0)>rqSeen){rqSeen=d.rq|0;if(ph==='over')startRound()} }
+  else { if(d.r>r){r=d.r;ph='cd';cdEnd=now()+3000;myN=0;opN=0;res=-1}
+   if(d.r===r){opN=d.n|0;if(d.ph==='over'&&d.res>=0){ph='over';res=d.res}} }
+ }}
+addEventListener('message',e=>{if(e.source!==parent||!e.data||!e.data.dc)return;const m=e.data;
+ if(m.dc==='status'){$('st').textContent=m.d;return}
+ if(m.dc==='left'){gone=1;got=0;lastSeq=0;$('st').textContent='Dost game se nikal gaya';return}
+ if(m.dc!=='s')return;const d=m.d;if(!d||d.q<=lastSeq)return;lastSeq=d.q;got=Date.now();gone=0;recv(d)});
+setInterval(()=>{const a=got?Date.now()-got:0;if(got&&a>15000){got=0;lastSeq=0;gone=1;$('st').textContent='Dost ka connection ruk gaya…';return}
+ if(got)$('st').textContent=a>2500?'📶 Dost ka net slow hai, game chal raha hai…':''},1000);
+$('x').onclick=()=>post('close');
+$('re').onclick=()=>{bump();if(ph!=='over')return;if(HOST){PONG?restartP():startRound()}else{rq++;send()}};
+/* ---------- input ---------- */
+function ptr(e){bump();if(!PONG)return;let lx=(e.clientX-OX)/SC;if(!HOST)lx=FW-lx;lx=Math.max(PW/2,Math.min(FW-PW/2,lx));if(HOST)hx=lx;else gx=lx}
+addEventListener('pointerdown',e=>{if(e.target.tagName==='BUTTON')return;if(PONG)ptr(e);else{bump();if(ph==='play'){myN++;pulse=1}}});
+addEventListener('pointermove',e=>{if(PONG)ptr(e)});
+addEventListener('keydown',e=>{bump();if(!PONG&&(e.code==='Space'||e.code==='Enter')&&ph==='play'){myN++;pulse=1;e.preventDefault()}});
+/* ---------- draw ---------- */
+const MINE=HOST?0:1,COL=['#ff5a2b','#2aa8ff'];
+function txt(s,x,y,sz,col,al){ctx.fillStyle=col||'#fff';ctx.font='bold '+sz+'px system-ui';ctx.textAlign=al||'center';ctx.fillText(s,x,y)}
+function pad(x,y,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x-PW/2,y,PW,PT,5);ctx.fill()}
+function overlay(){
+ const b=$('re');b.style.display=ph==='over'?'block':'none';
+ if(ph==='over'){txt(res===MINE?'🎉 Aap jeet gaye!':'Dost jeet gaya',W/2,H*.5,28,'#ffd34d');b.textContent=HOST?'↻ Dobara':'↻ Dobara (host ko bolo)'}
+ else if(ph==='wait')txt('Dost ka intezar…',W/2,H*.5,22)}
+function drawP(){
+ ctx.setTransform(D,0,0,D,0,0);ctx.fillStyle='#120f2a';ctx.fillRect(0,0,W,H);
+ SC=Math.min(W/FW,(H-70)/FH);OX=(W-FW*SC)/2;OY=(H-FH*SC)/2;
+ let ebx=bx,eby=by;if(!HOST&&ph==='play'){const age=Math.min(.25,(now()-rt)/1000);ebx=Math.max(BR,Math.min(FW-BR,bx+bvx*age));eby=by+bvy*age}
+ ctx.save();ctx.translate(OX,OY);ctx.scale(SC,SC);if(!HOST){ctx.translate(FW,FH);ctx.rotate(Math.PI)}
+ ctx.fillStyle='#1d1a45';ctx.fillRect(0,0,FW,FH);ctx.strokeStyle='#4a45a0';ctx.lineWidth=3;ctx.strokeRect(0,0,FW,FH);
+ ctx.setLineDash([10,10]);ctx.beginPath();ctx.moveTo(0,FH/2);ctx.lineTo(FW,FH/2);ctx.stroke();ctx.setLineDash([]);
+ pad(hx,YH,COL[0]);pad(gx,YG-PT,COL[1]);
+ if(ph!=='wait'&&ph!=='over'){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(ebx,eby,BR,0,6.3);ctx.fill()}
+ ctx.restore();
+ txt('Dost  '+sc[1-MINE],W/2,OY-8,16,COL[1-MINE]);txt('Aap  '+sc[MINE]+'   (pehle '+GOAL+' tak)',W/2,OY+FH*SC+22,16,COL[MINE]);
+ if(ph==='serve')txt('Tayyar ho jao!',W/2,H*.5,24);
+ overlay()}
+function bar(y,n,c,lbl){const w=Math.min(W-40,420),x=(W-w)/2;ctx.fillStyle='#2e2a63';ctx.beginPath();ctx.roundRect(x,y,w,22,11);ctx.fill();
+ ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,Math.max(22,w*Math.min(1,n/GT)),22,11);ctx.fill();txt(lbl+'  '+n+'/'+GT,W/2,y-6,14)}
+function drawT(){
+ ctx.setTransform(D,0,0,D,0,0);ctx.fillStyle='#120f2a';ctx.fillRect(0,0,W,H);
+ bar(H*.17,opN,COL[1-MINE],'Dost');bar(H*.86,myN,COL[MINE],'Aap');
+ const rad=Math.min(W,H)*.2*(1+pulse*.12);pulse*=.8;
+ ctx.fillStyle=ph==='play'?COL[MINE]:'#3a3768';ctx.beginPath();ctx.arc(W/2,H*.52,rad,0,6.3);ctx.fill();
+ ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.stroke();
+ txt(ph==='play'?'TAP!':'👆',W/2,H*.52+rad*.18,rad*.55);
+ if(ph==='cd'){const s=Math.ceil((cdEnd-now())/1000);txt(s>0?String(s):'GO!',W/2,H*.3,64,'#ffd34d')}
+ if(ph==='play')txt('Jaldi jaldi tap karo!',W/2,H*.3,20);
+ overlay()}
+let last=performance.now();
+function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;PONG?stepP(dt):stepT();if(n-lastSend>80){lastSend=n;send()}PONG?drawP():drawT();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script></body></html>

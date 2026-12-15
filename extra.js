@@ -73,7 +73,7 @@ window.stGroups=function(){
   var g=groups();
   if(tab==='t')return g.filter(function(x){return x[0]==='Display'}).concat([['Keyboard theme',KT.map(function(k){ var on=(ls('dc_kb')||'')===k[0];
     return {ic:'⌨️',t:k[1],s:'',lbl:on?'✓ Chuna':'Chuno',f:function(){ ls('dc_kb',k[0]||null); inp.inputMode=k[0]?'none':'text'; }}; })]]);
-  if(tab==='g')return [['Games',[['🐍','Snake',''],['❌','Tic Tac Toe','ttt'],['🔲','Dots & Boxes','dots'],['🎲','Ludo','ludo'],['⭕','X O Pro (chat + 3x3 / 5x5 / 10x10)','xo']].map(function(x){ return {ic:x[0],t:x[1],s:'Dost ke sath khelo',lbl:'Khelo',f:function(){ closeSettings(); gameInvite(x[2]); }}; })]];
+  if(tab==='g')return [['Games',[['🐍','Snake',''],['❌','Tic Tac Toe','ttt'],['🔲','Dots & Boxes','dots'],['🎲','Ludo','ludo'],['⭕','X O Pro (chat + 3x3 / 5x5 / 10x10)','xo'],['🔥','Fire & Water (co-op, dono apne phone par)','fw'],['🟡','Connect 4 (VS)','c4'],['🏓','Ping Pong (VS, live)','pong'],['👆','Tap Race (VS, kaun tez tap kare)','tap']].map(function(x){ return {ic:x[0],t:x[1],s:'Dost ke sath khelo',lbl:'Khelo',f:function(){ closeSettings(); gameInvite(x[2]); }}; })]];
   return g.filter(function(x){return x[0]!=='Display'});
 };
 window.renderSettings=function(){
