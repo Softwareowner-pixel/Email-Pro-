@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IQ Dangal – Pattern VS</title>
+<style>
+:root{--bg:#fff4dc;--card:#fff;--ink:#1f2340;--mut:#6b6f8d;--acc:#7c3aed;--me:#06b6d4;--opp:#f97316;--ok:#16a34a;--bad:#dc2626;--line:#e5dcc4;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15122e;--card:#221f48;--ink:#f4f1ff;--mut:#a9a5d0;--line:#3a3570}}
+:root[data-theme="dark"]{--bg:#15122e;--card:#221f48;--ink:#f4f1ff;--mut:#a9a5d0;--line:#3a3570}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+[hidden]{display:none!important}
+#app{max-width:900px;margin:0 auto;padding:4px 10px 10px}
+.mut{color:var(--mut);margin:0}
+label{display:grid;gap:4px;text-align:left;font-weight:600;font-size:14px}
+input{font:inherit;padding:11px 12px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+.big{background:var(--acc);color:#fff;padding:14px;border-radius:16px;font-weight:800;font-size:18px}
+.ghost{background:var(--card);border:2px solid var(--line);padding:11px;border-radius:14px;font-weight:700}
+#hud{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin-bottom:4px}
+.pl{display:grid;justify-items:center;line-height:1.1}
+.pl .av{font-size:26px}
+.pl b{font-size:13px;max-width:30vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl i{font:800 22px system-ui}
+.pm i{color:var(--me)}.po i{color:var(--opp)}
+#mid{text-align:center}
+#tm{font:800 clamp(30px,10vw,46px)/1 system-ui}
+#tm.low{color:var(--bad);animation:pu .5s infinite alternate}
+.vs{display:inline-block;background:var(--acc);color:#fff;font-weight:900;font-size:12px;padding:1px 9px;border-radius:9px;animation:bo 1.2s infinite}
+#tug{height:8px;border-radius:9px;background:var(--opp);overflow:hidden;margin-bottom:6px}
+#tgm{display:block;height:100%;width:50%;background:var(--me);transition:width .4s}
+#boards{display:flex;flex-direction:column;gap:8px}
+.panel{position:relative;background:rgba(127,127,127,.08);border:3px solid;border-radius:18px;padding:5px 8px 8px}
+.panel.me{border-color:var(--me);--s:min(24vw,10.4vh)}
+.panel.opp{border-color:var(--opp);--s:min(15vw,6.4vh);pointer-events:none}
+.ph{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-size:13px;min-height:26px}
+.say{font-size:12px;min-height:16px;color:var(--mut);margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.em button{font-size:20px;padding:0 3px}
+.mx{display:grid;grid-template-columns:repeat(3,var(--s));gap:4px;justify-content:center}
+.c{width:var(--s);height:var(--s);background:var(--card);border:2px solid var(--line);border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:calc(var(--s)*.5);color:var(--mut)}
+.c svg{width:88%;height:88%}
+.c.ok{background:rgba(34,197,94,.4);border-color:var(--ok)}
+.c.bad{background:rgba(239,68,68,.4);border-color:var(--bad);animation:sh .4s}
+.op4{display:flex;gap:6px;justify-content:center;margin-top:6px}
+.o{position:relative;width:calc(var(--s)*.95);height:calc(var(--s)*.95);background:var(--card);border:2px solid var(--line);border-radius:12px;display:grid;place-items:center}
+.o svg{width:80%;height:80%}
+.o em{position:absolute;left:4px;top:0;font:800 10px system-ui;color:var(--mut)}
+.o.sel{outline:3px solid var(--acc)}.o.rt{outline:3px solid var(--ok)}
+.fl{position:fixed;font-size:60px;animation:fl 1.4s forwards;pointer-events:none;z-index:60}
+#ov{position:fixed;inset:0;background:rgba(10,8,30,.72);display:grid;place-items:center;z-index:50;padding:16px}
+#ov.thru{pointer-events:none;background:transparent}
+#ov.thru #ovc{background:transparent;box-shadow:none}
+#ovc{background:var(--card);border-radius:22px;padding:20px;text-align:center;max-width:380px;width:100%;display:grid;gap:10px}
+#ovc h2{margin:0}
+.cd{font:900 90px/1 system-ui;color:var(--acc);animation:bo .8s}
+.r{display:flex;justify-content:space-around;font-weight:800;font-size:22px}
+@media(min-width:760px){#boards{flex-direction:row}#boards>*{flex:1}.panel.me,.panel.opp{--s:min(10vw,13vh)}}
+#game.loc{display:flex;flex-direction:column;gap:6px}
+#game.loc #boards{display:contents}
+#game.loc #op{order:1;transform:rotate(180deg);pointer-events:auto}
+#game.loc #hud{order:2;margin:0}#game.loc #tug{order:3;margin:0}#game.loc #mp{order:4}
+#game.loc .panel{--s:min(20vw,8vh)}
+@keyframes sh{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@keyframes bo{50%{transform:scale(1.18)}}
+@keyframes pu{to{transform:scale(1.15)}}
+@keyframes fl{from{transform:scale(.4);opacity:1}60%{transform:scale(1.5) rotate(15deg);opacity:1}to{transform:scale(1.9) translateY(30px);opacity:0}}
+
+#top{display:flex;align-items:center;gap:8px;padding:2px 0 4px}
+#x{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:5px 12px;font-weight:800;font-size:13px}
+#st{flex:1;font-size:12px;color:var(--mut);text-align:right;min-height:16px}
+</style>
+</head>
+<body>
+<main id="app">
+<div id="top"><button id="x">✕ Band</button><span id="st"></span></div>
+<section id="game">
+  <div id="hud">
+    <div class="pl pm"><span class="av" id="mav"></span><b id="mnm"></b><i id="msc">0</i></div>
+    <div id="mid"><div id="tm">60</div><span class="vs">VS</span></div>
+    <div class="pl po"><span class="av" id="oav">❔</span><b id="onm">...</b><i id="osc">0</i></div>
+  </div>
+  <div id="tug"><u id="tgm"></u></div>
+  <div id="boards"><div class="panel opp" id="op"></div><div class="panel me" id="mp"></div></div>
+</section>
+</main>
+<div id="ov" hidden><div id="ovc"></div></div>
+<script>
+(function(){
+const $=s=>document.querySelector(s),R_=n=>Math.floor(Math.random()*n),pick=a=>a[R_(a.length)];
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COL=['#ef4444','#3b82f6','#facc15','#22c55e','#a855f7','#334155'],AVS=['😎','🤡','👽','🦁','🐵','🧛','🥸','🐸'],EMS=['🍅','😂','🤡','🔥'],DUR=90;
+const OK=['Wah bhai wah! 🧠','Dimagh ki dahi bana di 🔥','Einstein ka chhota bhai 😎','Ustaad ho yaar! 👑','Chaa gaye 🚀','Mubarak ho, pass! 🎉'];
+const BAD=['Abay yeh kya kiya 😂','Dimagh ghar reh gaya? 🤡','Aankhein kholo bhai 👀','Chacha ye galat hai 🙈','Chai pi lo pehle ☕','Oye hoye 💀'];
+const HYPE=['Dimagh garam karo! 🔥','Chai pi li? ☕','Aankhein kholo! 👀','Dost ko dhool chatao 😈'];
+const [role,nm0]=location.hash.slice(1).split(','),HOST=role!=='guest',post=(t,d)=>parent.postMessage({dcg:t,d:d},'*');
+let L=false,H={},nm2='Dost',av2='🤡',name=(decodeURIComponent(nm0||'')||'Dost').slice(0,12),av=HOST?AVS[0]:AVS[1],R=role==='solo'?0:1,opp=null,lastOp=null,lastEm=null,phase='wait',myRd=0,G={},tick=null,lastT=0,gone=0,stTxt='',stT=0,SOLO=role==='solo';
+/* state bhejna: har badlav par (200ms ke andar) + har 1.5 sec heartbeat; poori state bhejte hain taake ek packet gum ho to bhi theek rahe */
+const PRS={};let seq=0,lastSeq=0,dirty=1,lastAct=0;
+const pr=o=>{Object.assign(PRS,o);dirty=1};
+const bump=()=>{if(Date.now()-lastAct>1000){lastAct=Date.now();post('act')}};
+setInterval(()=>{if(dirty&&!SOLO){dirty=0;post('s',Object.assign({},PRS,{sq:++seq}))}},200);
+setInterval(()=>{dirty=1},1500);
+function setSt(t,keep){stTxt=t;$('#st').textContent=t;clearTimeout(stT);if(!keep&&t)stT=setTimeout(()=>{if(stTxt===t){stTxt='';$('#st').textContent=''}},4000);if(phase==='wait')waitUI()}
+const ov=(h,thru)=>{const o=$('#ov');if(h==null){o.hidden=true;return}$('#ovc').innerHTML=h;o.hidden=false;o.className=thru?'thru':''};
+
+function shp(id,x,y,r,a){
+  const pg=p=>`<polygon points="${p.map(q=>q.map(v=>v.toFixed(1)).join(',')).join(' ')}" ${a}/>`;
+  if(id==0)return`<circle cx="${x}" cy="${y}" r="${r}" ${a}/>`;
+  if(id==1)return`<rect x="${x-r}" y="${y-r}" width="${2*r}" height="${2*r}" rx="3" ${a}/>`;
+  if(id==2)return pg([[x,y-r],[x+r,y+r],[x-r,y+r]]);
+  if(id==3)return pg([[x,y-r*1.2],[x+r*1.2,y],[x,y+r*1.2],[x-r*1.2,y]]);
+  if(id==4)return pg([...Array(10)].map((_,i)=>{const q=i%2?r*.45:r*1.15,t=i*Math.PI/5-Math.PI/2;return[x+q*Math.cos(t),y+q*Math.sin(t)]}));
+  if(id==5)return pg([...Array(6)].map((_,i)=>{const t=i*Math.PI/3;return[x+r*Math.cos(t),y+r*Math.sin(t)]}));
+  const w=r*.38;return pg([[x-w,y-r],[x+w,y-r],[x+w,y-w],[x+r,y-w],[x+r,y+w],[x+w,y+w],[x+w,y+r],[x-w,y+r],[x-w,y+w],[x-r,y+w],[x-r,y-w],[x-w,y-w]]);
+}
+function svg(c,sp,cp){
+  const col=COL[cp[c[1]]],n=c[2]+1,r=n==1?20:10,st=c[3],P=n==1?[[30,30]]:n==2?[[19,30],[41,30]]:[[18,40],[42,40],[30,17]],
+  a=st==1?`fill="none" stroke="${col}" stroke-width="4"`:`fill="${col}" stroke="rgba(0,0,0,.35)" stroke-width="1.5"`;
+  return'<svg viewBox="0 0 60 60">'+P.map(([x,y])=>shp(sp[c[0]],x,y,r,a)+(st==2?`<circle cx="${x}" cy="${y}" r="${r*.28}" fill="#fff"/>`:'')).join('')+'</svg>'}
+
+function gen(lv){
+  const k=lv<2?2:lv<5?3:4,ord=[0,1,2,3].sort(()=>Math.random()-.5),pl=Math.min(1,.3+lv*.15),rl=[0,1,2,3].map(()=>[0,0,R_(3)]);
+  ord.slice(0,k).forEach((a,i)=>{rl[a]=i==0||Math.random()<pl?[1+R_(2),1+R_(2),R_(3)]:Math.random()<.5?[1+R_(2),0,R_(3)]:[0,1+R_(2),R_(3)]});
+  const sp=[0,1,2,3,4,5,6].sort(()=>Math.random()-.5).slice(0,3),cp=[0,1,2,3,4,5].sort(()=>Math.random()-.5).slice(0,3);
+  const cells=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)cells.push(rl.map(r=>(r[0]*i+r[1]*j+r[2])%3));
+  const A=cells[8],seen=new Set([A.join('')]),op=[A];
+  for(let g=0;op.length<4&&g<200;g++){const c=[...A];for(let t=Math.random()<.2?2:1;t>0;t--){const a=R_(4);c[a]=(c[a]+1+R_(2))%3}const key=c.join('');if(!seen.has(key)){seen.add(key);op.push(c)}}
+  op.sort(()=>Math.random()-.5);
+  return{pz:sp.join('')+cp.join('')+cells.slice(0,8).concat(op).map(c=>c.join('')).join(''),ans:op.findIndex(c=>c.join('')===A.join(''))};
+}
+
+function board(pz,pk,rs,me,rt){
+  if(!/^\d{54}$/.test(pz)||/[7-9]/.test(pz.slice(0,3))||/[6-9]/.test(pz.slice(3,6))||/[3-9]/.test(pz.slice(6)))return'';
+  const sp=[...pz.slice(0,3)].map(Number),cp=[...pz.slice(3,6)].map(Number),c=pz.slice(6).match(/\d{4}/g).map(s=>[+s[0],+s[1],+s[2],+s[3]]);pk=pk>=0&&pk<4?pk|0:-1;
+  let h='<div class="mx">';for(let i=0;i<8;i++)h+='<div class="c">'+svg(c[i],sp,cp)+'</div>';
+  h+=`<div class="c ${rs===1?'ok':rs===0?'bad':''}">${pk>=0?svg(c[8+pk],sp,cp):'?'}</div></div><div class="op4">`;
+  for(let k=0;k<4;k++)h+=`<button class="o ${pk===k?'sel':''} ${rt===k?'rt':''}" data-k="${k}">${svg(c[8+k],sp,cp)}<em>${'ABCD'[k]}</em></button>`;
+  return h+'</div>';
+}
+
+function drawMe(P){P=P||G;
+  $(P.sel).innerHTML=`<div class="ph"><span>${P.av} ${esc(P.nm)} · Lv ${P.lv}${P.st>1?' 🔥x'+P.st:''}</span><span class="em">${EMS.map(e=>`<button data-e="${e}">${e}</button>`).join('')}</span></div><div class="say">${P.say||'Missing shape dhoondo! 🧐'}</div>`+board(P.pz,P.pk,P.rs,true,P.rs===0?P.ans:-1);
+  $(P.scid).textContent=P.sc;tug();
+}
+function drawOpp(){
+  if(L)return;const o=opp&&opp.presence;
+  if(!o||!o.pz){$('#op').innerHTML='<div class="ph"><span>'+(R?'🏃 Dost ka screen yahan dikhega':'🤖 Solo practice mode')+'</span></div>';return}
+  const a=AVS.includes(o.av)?o.av:'❔',q=(o.q|0)%6;
+  $('#op').innerHTML=`<div class="ph"><span>${a} ${esc(o.nm)} · Lv ${o.lv|0}</span></div><div class="say">${o.rs===1?OK[q]:o.rs===0?BAD[q]:'Soch raha hai... 🤔'}</div>`+board(o.pz,o.pk,o.rs,false);
+}
+function tug(){const a=G.sc|0,b=L?H.sc|0:opp?opp.presence.sc|0:0;$('#tgm').style.width=(a+b?a/(a+b)*100:50)+'%'}
+function fly(e,sel){const r=$(sel).getBoundingClientRect(),s=document.createElement('span');s.className='fl';s.textContent=e;s.style.left=(r.left+r.width*(.15+Math.random()*.6))+'px';s.style.top=(r.top+r.height*(.15+Math.random()*.4))+'px';document.body.appendChild(s);setTimeout(()=>s.remove(),1500)}
+function throwE(e,P){if(Date.now()-lastT<700)return;lastT=Date.now();if(L){fly(e,P===G?'#op':'#mp');return}pr({em:e+'|'+lastT});fly(e,'#op')}
+
+function sync(){
+  const o=opp&&opp.presence||{};
+  $('#onm').textContent=opp?String(o.nm||'Dost').slice(0,12):'...';$('#oav').textContent=opp&&AVS.includes(o.av)?o.av:'❔';$('#osc').textContent=opp?o.sc|0:0;tug();
+  if(opp!==lastOp){lastOp=opp;if(phase==='play'||phase==='end'||phase==='count')drawOpp();
+    const k=String(o.em||'');if(opp&&k!==lastEm){if(lastEm!==null&&phase==='play'&&EMS.includes(k.split('|')[0]))fly(k.split('|')[0],'#mp');lastEm=k}}
+  if(phase==='wait'){if(!myRd&&opp){myRd=Math.max(1,o.rd|0);pr({rd:myRd})}waitUI();if(myRd&&opp&&o.rd===myRd)start()}
+}
+function waitUI(){const o=opp&&opp.presence;ov(`<h2>⏳ Dost ka intezar</h2><p class="mut">${gone?'Dost game se nikal gaya 😕':!opp?esc(stTxt||'Dost ka intezar…'):myRd>1?'Rematch: dost ke ready hone ka intezar…':esc((o&&o.nm)||'Dost')+' aa gaya! Shuru ho raha hai…'}</p>${gone||!opp?'<button class="big" data-a="solo">🤖 Akele khelo</button>':''}<button class="ghost" data-a="home">✕ Band karo</button>`)}
+
+const mk=(sel,scid,nm,a)=>({sel,scid,nm,av:a,sc:0,lv:1,st:0,q:0,say:'',pz:'',pk:-1,rs:-1,lock:true});
+function showGame(){$('#mnm').textContent=name;$('#mav').textContent=av;$('#msc').textContent=0;$('#osc').textContent=0;$('#onm').textContent=L?nm2:'...';$('#oav').textContent=L?av2:'❔';G=mk('#mp','#msc',name,av);H=mk('#op','#osc',nm2,av2);$('#mp').innerHTML='';$('#op').innerHTML='';drawOpp()}
+
+function soloUI(){$('#onm').textContent='Practice';$('#oav').textContent='🤖';$('#cb')&&($('#cb').hidden=true)}
+function goSolo(){SOLO=true;R=0;gone=0;opp=null;setSt('');soloUI();start()}
+function join(){showGame();if(SOLO){soloUI();start();return}phase='wait';myRd=0;pr({nm:name,av,rd:0,fin:0,sc:0,lv:1,pz:'',pk:-1,rs:-1,q:0});waitUI()}
+
+function start(){
+  phase='count';clearInterval(tick);G=mk('#mp','#msc',name,av);H=mk('#op','#osc',nm2,av2);
+  $('#msc').textContent=0;$('#tm').textContent=DUR;$('#tm').classList.remove('low');$('#mp').innerHTML='';$('#op').innerHTML='';$('#osc').textContent=0;drawOpp();
+  pr({sc:0,lv:1,q:0,pz:'',pk:-1,rs:-1,fin:0});
+  let n=3;const step=()=>{
+    if(n>0){ov(`<div class="cd">${n}</div><p class="mut">${pick(HYPE)}</p>`);n--;setTimeout(step,800)}
+    else{ov('<div class="cd">GO!</div>',1);setTimeout(()=>ov(),500);phase='play';G.end=Date.now()+DUR*1000;next(G);if(L)next(H);tick=setInterval(loop,250);loop()}
+  };step();
+}
+function next(P){const p=gen(P.lv);P.pz=p.pz;P.ans=p.ans;P.pk=-1;P.rs=-1;P.q++;P.lock=false;drawMe(P);if(P===G)pr({pz:P.pz,pk:-1,rs:-1,lv:P.lv,q:P.q,sc:P.sc})}
+function answer(P,k){
+  if(phase!=='play'||P.lock)return;P.lock=true;P.pk=k;const ok=k===P.ans;P.rs=ok?1:0;
+  if(ok){P.st++;const p=10+Math.min(10,(P.st-1)*2);P.sc+=p;P.say=pick(OK)+' +'+p}else{P.st=0;P.sc=Math.max(0,P.sc-5);P.say=pick(BAD)+' -5'}
+  drawMe(P);if(P===G)pr({pk:k,rs:P.rs,sc:P.sc});
+  setTimeout(()=>{if(phase!=='play')return;if(ok)P.lv++;next(P)},ok?650:1300);
+}
+function loop(){const t=Math.max(0,Math.ceil((G.end-Date.now())/1000));$('#tm').textContent=t;$('#tm').classList.toggle('low',t<=10);if(t<=0)finish()}
+function finish(){if(phase!=='play')return;phase='end';clearInterval(tick);pr({fin:1,sc:G.sc});setTimeout(result,R?1300:300)}
+function result(){
+  if(phase!=='end')return;
+  const a=G.sc,b=opp?opp.presence.sc|0:-1;
+  const t=b<0?['🎯','Score: '+a,'Akele ma sab jeet jate hain 😄']:a>b?['🏆','Tum JEET gaye!','Samne wale ka dimagh chuttiyon pe chala gaya 😎']:a<b?['😭','Haar gaye!','Jeetne wale ko chai pilao ☕']:['🤝','Barabar!','Dono genius... ya dono nikamme 🤪'];
+  ov(`<div style="font-size:64px">${t[0]}</div><h2>${t[1]}</h2><p class="mut">${t[2]}</p>`+(b<0?'':`<div class="r"><span style="color:var(--me)">Tum ${a}</span><span style="color:var(--opp)">${esc(opp.presence.nm||'Dost')} ${b}</span></div>`)+`<button class="big" data-a="again">🔁 ${b<0?'Dobara':'Rematch'}</button><button class="ghost" data-a="home">✕ Band karo</button>`);
+}
+function rematch(){
+  if(!R){start();return}
+  phase='wait';myRd=Math.max(myRd+1,opp?opp.presence.rd|0:0);
+  pr({rd:myRd,fin:0,pz:'',sc:0,lv:1,pk:-1,rs:-1});waitUI();sync();
+}
+function home(){clearInterval(tick);post('close')}
+
+const clk=(P,e)=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.k!=null)answer(P,+b.dataset.k);else if(b.dataset.e)throwE(b.dataset.e,P)};
+$('#mp').onclick=e=>clk(G,e);$('#op').onclick=e=>{if(L)clk(H,e)};
+$('#ov').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;if(a==='home')home();else if(a==='again')rematch();else if(a==='solo')goSolo()};
+
+/* ---------- software (parent) se jurna ---------- */
+$('#x').onclick=()=>post('close');
+addEventListener('pointerdown',bump,true);
+addEventListener('message',e=>{
+  if(e.source!==parent||!e.data||!e.data.dc)return;const m=e.data;
+  if(m.dc==='status')setSt(String(m.d||''));
+  else if(m.dc==='left'){gone=1;lastSeq=0;setSt('Dost game se nikal gaya',1)}
+  else if(m.dc==='c'&&typeof addMsg==='function')addMsg(m.d);
+  else if(m.dc==='s'){if(SOLO)return;const d=m.d;if(!d||typeof d!=='object'||!(d.sq>lastSeq))return;lastSeq=d.sq;gone=0;if(stTxt==='Dost game se nikal gaya')setSt('');opp={presence:d};sync()}
+});
+join();
+})();
+</script>
+</body>
+</html>

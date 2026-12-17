@@ -1,7 +1,7 @@
 /* Chat ke andar 2-player snake game: invite / accept aur data relay (chat wala MQTT) */
 (function(){
 var G=null, bar=null, no={};
-var rr=0, live=null, LN={ttt:'Tic Tac Toe',dots:'Dots & Boxes',ludo:'Ludo',xo:'X O Pro',fw:'Fire & Water',c4:'Connect 4',pong:'Ping Pong',tap:'Tap Race'};
+var rr=0, live=null, LN={ttt:'Tic Tac Toe',dots:'Dots & Boxes',ludo:'Ludo',xo:'X O Pro',fw:'Fire & Water',c4:'Connect 4',pong:'Ping Pong',tap:'Tap Race',iq:'IQ Dangal',lafz:'Lafz Dangal',ekline:'Ek Line Dangal'};
 function out(o){ if(client&&client.connected){ o.cid=cid; o.name=myName;
   var op={qos:0};
   if(o.k==='s'){ if(client.buffered&&client.buffered()>12000)return;   /* net peeche hai: purani state chhod do, sirf nayi bhejo */
@@ -9,17 +9,18 @@ function out(o){ if(client&&client.connected){ o.cid=cid; o.name=myName;
   client.publish(base+'/game',JSON.stringify(o),op); } }
 /* chat header mein "live": dost game mein ho to */
 window.gameLive=function(){ return (live&&Date.now()-live.ts<10000)?'🎮 '+(LN[live.g]||'Snake')+' khel raha hai · LIVE':''; };
-setInterval(function(){ if(G)out({k:'live',gid:G.gid,g:G.g||''}); },3000);
+setInterval(function(){ if(G&&!G.solo)out({k:'live',gid:G.gid,g:G.g||''}); },3000);
 function tell(t,d){ if(G)G.f.contentWindow.postMessage({dc:t,d:d},'*'); }
 function noBar(){ if(bar){ clearTimeout(bar.t); bar.remove(); bar=null; } }
-function open(gid,host,g){
-  g=['ttt','dots','ludo','xo','fw','c4','pong','tap'].indexOf(g)>=0?g:'';
+function open(gid,host,g,solo){
+  g=['ttt','dots','ludo','xo','fw','c4','pong','tap','iq','lafz','ekline'].indexOf(g)>=0?g:'';
   var f=document.createElement('iframe');
-  f.src=(g==='xo'?'xo.html':g==='fw'?'fw.html':(g==='pong'||g==='tap')?'vs.html':g?'games.html':'game.html')+'#'+(host?'host':'guest')+','+encodeURIComponent(myName)+(g?','+g:'');
+  f.src=(g==='xo'?'xo.html':g==='fw'?'fw.html':(g==='pong'||g==='tap')?'vs.html':g==='iq'?'iq.html':g==='lafz'?'lafz.html':g==='ekline'?'ekline.html':g?'games.html':'game.html')+'#'+(solo?'solo':host?'host':'guest')+','+encodeURIComponent(myName)+(g?','+g:'');
   f.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;border:0;z-index:9000;background:#0c0b2e';
-  document.body.appendChild(f); G={gid:gid,host:host,f:f,joined:!host,timer:null,g:g}; f.focus(); out({k:'live',gid:gid,g:g});
+  document.body.appendChild(f); G={gid:gid,host:host,f:f,joined:!host,timer:null,g:g,solo:!!solo}; f.focus(); if(!solo)out({k:'live',gid:gid,g:g});
 }
-window.gameClose=function(){ noBar(); if(!G)return; var e={k:'end',gid:G.gid}; out(e); setTimeout(function(){ out(e); },700); clearInterval(G.timer); G.f.remove(); G=null; };
+window.gameClose=function(){ noBar(); if(!G)return; var e={k:'end',gid:G.gid}; if(!G.solo){ out(e); setTimeout(function(){ out(e); },700); } clearInterval(G.timer); G.f.remove(); G=null; };
+window.gameSolo=function(g){ if(['iq','lafz','ekline'].indexOf(g)<0)return; gameClose(); open('solo'+Date.now().toString(36),true,g,true); };
 window.gameInvite=function(g){
   g=typeof g==='string'?g:'';
   if(!client||!client.connected){ alert('Internet connect hone dein, phir try karein'); return; }
@@ -37,7 +38,7 @@ window.gameMsg=function(d){
     if(bar&&bar.gid===d.gid){ clearTimeout(bar.t); bar.t=setTimeout(noBar,5000); return; }
     noBar(); bar=document.createElement('div'); bar.gid=d.gid;
     bar.style.cssText='position:fixed;left:10px;right:10px;top:max(10px,env(safe-area-inset-top));z-index:9500;background:#1c2530;color:#fff;border-radius:14px;padding:12px;display:flex;gap:8px;align-items:center';
-    var t=document.createElement('span'); t.style.flex='1'; t.textContent='🎮 '+String(d.name||'Dost').slice(0,20)+' ne '+({ttt:'Tic Tac Toe',dots:'Dots & Boxes',ludo:'Ludo',xo:'X O Pro',fw:'Fire & Water',c4:'Connect 4',pong:'Ping Pong',tap:'Tap Race'}[d.g]||'Snake')+' khelne bulaya';
+    var t=document.createElement('span'); t.style.flex='1'; t.textContent='🎮 '+String(d.name||'Dost').slice(0,20)+' ne '+(LN[d.g]||'Snake')+' khelne bulaya';
     bar.appendChild(t);
     [['Nahi','#c0392b',function(){ no[d.gid]=1; out({k:'no',gid:d.gid}); noBar(); }],['Accept','#1e9e55',function(){ noBar(); gameClose(); open(d.gid,false,d.g); out({k:'acc',gid:d.gid}); }]].forEach(function(x){
       var b=document.createElement('button'); b.textContent=x[0]; b.style.cssText='border:0;border-radius:18px;padding:8px 14px;color:#fff;background:'+x[1]; b.onclick=x[2]; bar.appendChild(b); });
