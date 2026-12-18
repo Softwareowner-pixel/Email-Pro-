@@ -3,14 +3,21 @@ package com.mailpro.secure;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -29,6 +36,9 @@ public class MainActivity extends Activity {
 
     private static final int REQ_FILE = 101;
     private static final int REQ_PERM = 102;
+    private static final int REQ_NOTIF = 103;
+    private static final String CHANNEL_ID = "mail_messages";
+    private static final String POST_NOTIF = "android.permission.POST_NOTIFICATIONS";
 
     private WebView web;
     private String appUrl;
@@ -43,6 +53,9 @@ public class MainActivity extends Activity {
         // Main feature: blocks screenshots, screen recording and the recent-apps preview.
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE);
+
+        ensureChannel();
+        askNotifPermissionFirstTime();
 
         web = new WebView(this);
         setContentView(web);
@@ -137,8 +150,19 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.addJavascriptInterface(new NotifyBridge(), "AndroidNotify");
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                injectNotifyShim(view, url);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                injectNotifyShim(view, url);
+            }
+
             // Called for main-frame and sub-frame navigations on API 24+.
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 if (!request.isForMainFrame()) {
@@ -214,6 +238,148 @@ public class MainActivity extends Activity {
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
     }
 
+
+    // ---- Notifications (WebView ki Notification API yahan native bana di gayi hai) ----
+
+    private void ensureChannel() {
+        if (Build.VERSION.SDK_INT < 26) {
+            return;
+        }
+        try {
+            Class<?> chCls = Class.forName("android.app.NotificationChannel");
+            Object ch = chCls.getConstructor(String.class, CharSequence.class, int.class)
+                    .newInstance(CHANNEL_ID, "Messages", 4); // 4 = IMPORTANCE_HIGH
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            NotificationManager.class.getMethod("createNotificationChannel", chCls).invoke(nm, ch);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String notifState() {
+        if (Build.VERSION.SDK_INT < 33 || hasPerm(POST_NOTIF)) {
+            return "granted";
+        }
+        boolean asked = getSharedPreferences("cfg", MODE_PRIVATE).getBoolean("notif_asked", false);
+        return asked ? "denied" : "default";
+    }
+
+    private void askNotifPermissionFirstTime() {
+        if (Build.VERSION.SDK_INT >= 33 && !hasPerm(POST_NOTIF)
+                && !getSharedPreferences("cfg", MODE_PRIVATE).getBoolean("notif_asked", false)) {
+            requestPermissions(new String[]{POST_NOTIF}, REQ_NOTIF);
+        }
+    }
+
+    private void openNotifSettings() {
+        try {
+            Intent i = new Intent("android.settings.APP_NOTIFICATION_SETTINGS");
+            i.putExtra("android.provider.extra.APP_PACKAGE", getPackageName());
+            startActivity(i);
+            Toast.makeText(this, "Notifications ko Allow karo", Toast.LENGTH_LONG).show();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void showNotification(String title, String body, String tag) {
+        if (!"granted".equals(notifState())) {
+            return;
+        }
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            Notification.Builder b;
+            if (Build.VERSION.SDK_INT >= 26) {
+                try {
+                    b = Notification.Builder.class.getConstructor(Context.class, String.class)
+                            .newInstance(this, CHANNEL_ID);
+                } catch (Exception e) {
+                    b = new Notification.Builder(this);
+                }
+            } else {
+                b = new Notification.Builder(this);
+            }
+            Intent open = new Intent(this, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            String t = (title == null || title.length() == 0) ? getString(R.string.app_name) : title;
+            String text = body == null ? "" : body;
+            b.setSmallIcon(R.drawable.ic_stat_mail)
+                    .setContentTitle(t)
+                    .setContentText(text)
+                    .setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setDefaults(Notification.DEFAULT_ALL);
+            int id = (tag != null && tag.length() > 0)
+                    ? tag.hashCode()
+                    : (int) (System.currentTimeMillis() & 0x7fffffff);
+            nm.notify(id, b.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    // JavaScript se call hota hai: window.AndroidNotify.show(...)
+    private class NotifyBridge {
+        @JavascriptInterface
+        public String state() {
+            return notifState();
+        }
+
+        @JavascriptInterface
+        public String request() {
+            final String st = notifState();
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if ("default".equals(st)) {
+                        requestPermissions(new String[]{POST_NOTIF}, REQ_NOTIF);
+                    } else if ("denied".equals(st)) {
+                        openNotifSettings();
+                    }
+                }
+            });
+            return st;
+        }
+
+        @JavascriptInterface
+        public void show(String title, String body, String tag) {
+            showNotification(title, body, tag);
+        }
+    }
+
+    private static final String NOTIFY_SHIM =
+            "(function(){"
+            + "var B=window.AndroidNotify;if(!B||window.__nativeNotify)return;window.__nativeNotify=true;"
+            + "function N(t,o){o=o||{};this.title=String(t);this.body=String(o.body||'');this.tag=String(o.tag||'');"
+            + "this.data=o.data;this.onclick=null;this.onclose=null;this.onerror=null;this.onshow=null;"
+            + "try{B.show(this.title,this.body,this.tag);}catch(e){}}"
+            + "N.prototype.close=function(){};N.prototype.addEventListener=function(){};N.prototype.removeEventListener=function(){};"
+            + "Object.defineProperty(N,'permission',{get:function(){return B.state();}});"
+            + "N.maxActions=0;"
+            + "N.requestPermission=function(cb){return new Promise(function(res){"
+            + "var s=B.request();if(s!=='default'){if(cb)cb(s);return res(s);}"
+            + "var n=0;var t=setInterval(function(){var c=B.state();"
+            + "if(c!=='default'||++n>60){clearInterval(t);if(cb)cb(c);res(c);}},500);});};"
+            + "try{Object.defineProperty(window,'Notification',{value:N,writable:true,configurable:true});}catch(e){window.Notification=N;}"
+            + "try{if(window.ServiceWorkerRegistration){ServiceWorkerRegistration.prototype.showNotification="
+            + "function(t,o){new N(t,o);return Promise.resolve();};}}catch(e){}"
+            + "try{var q=navigator.permissions&&navigator.permissions.query;if(q){"
+            + "navigator.permissions.query=function(d){if(d&&d.name==='notifications'){var s=B.state();"
+            + "return Promise.resolve({state:s==='default'?'prompt':s,onchange:null});}"
+            + "return q.apply(navigator.permissions,arguments);};}}catch(e){}"
+            + "})();";
+
+    private void injectNotifyShim(WebView view, String url) {
+        if (url == null || appHost == null) {
+            return;
+        }
+        String host = Uri.parse(url).getHost();
+        if (host != null && host.equals(appHost)) {
+            view.evaluateJavascript(NOTIFY_SHIM, null);
+        }
+    }
+
     // ---- Mic / camera for voice messages and calls ----
 
     private boolean hasPerm(String perm) {
@@ -264,6 +430,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQ_NOTIF) {
+            getSharedPreferences("cfg", MODE_PRIVATE).edit().putBoolean("notif_asked", true).apply();
+            return;
+        }
         if (requestCode == REQ_PERM && pendingWebPermission != null) {
             String[] ok = allowedResources(pendingWebPermission);
             if (ok.length > 0) {
