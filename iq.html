@@ -161,7 +161,7 @@ function sync(){
     const k=String(o.em||'');if(opp&&k!==lastEm){if(lastEm!==null&&phase==='play'&&EMS.includes(k.split('|')[0]))fly(k.split('|')[0],'#mp');lastEm=k}}
   if(phase==='wait'){if(!myRd&&opp){myRd=Math.max(1,o.rd|0);pr({rd:myRd})}waitUI();if(myRd&&opp&&o.rd===myRd)start()}
 }
-function waitUI(){const o=opp&&opp.presence;ov(`<h2>⏳ Dost ka intezar</h2><p class="mut">${gone?'Dost game se nikal gaya 😕':!opp?esc(stTxt||'Dost ka intezar…'):myRd>1?'Rematch: dost ke ready hone ka intezar…':esc((o&&o.nm)||'Dost')+' aa gaya! Shuru ho raha hai…'}</p>${gone||!opp?'<button class="big" data-a="solo">🤖 Akele khelo</button>':''}<button class="ghost" data-a="home">✕ Band karo</button>`)}
+function waitUI(){const o=opp&&opp.presence;ov(`<h2>⏳ Dost ka intezar</h2><p class="mut">${gone?'Dost game se nikal gaya 😕':!opp?esc(stTxt||'Dost ka intezar…'):myRd>1?'Rematch: dost ke ready hone ka intezar…':esc((o&&o.nm)||'Dost')+' aa gaya! Shuru ho raha hai…'}</p>${gone||!opp?'<button class="big" data-a="solo">🤖 Robot ke sath khelo</button>':''}<button class="ghost" data-a="home">✕ Band karo</button>`)}
 
 const mk=(sel,scid,nm,a)=>({sel,scid,nm,av:a,sc:0,lv:1,st:0,q:0,say:'',pz:'',pk:-1,rs:-1,lock:true});
 function showGame(){$('#mnm').textContent=name;$('#mav').textContent=av;$('#msc').textContent=0;$('#osc').textContent=0;$('#onm').textContent=L?nm2:'...';$('#oav').textContent=L?av2:'❔';G=mk('#mp','#msc',name,av);H=mk('#op','#osc',nm2,av2);$('#mp').innerHTML='';$('#op').innerHTML='';drawOpp()}
