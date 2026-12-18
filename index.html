@@ -1212,7 +1212,7 @@ function render(keepScroll){
       iw.appendChild(sb);el.appendChild(iw);}
     if(v.vn&&!isDel){
       if(maskOn){var pm=document.createElement('span');pm.className='tx';pm.textContent='🎬';el.appendChild(pm);}
-      else if(v.video){var vd=document.createElement('video');vd.className='mi';vd.src=v.video;vd.controls=true;vd.playsInline=true;vd.preload='metadata';vd.onclick=function(e){e.stopPropagation()};el.appendChild(vd);}
+      else if(v.video){var vd=document.createElement('video');vd.className='mi';vd.src=fixVidUrl(v.video)+'#t=0.001';vd.controls=true;vd.playsInline=true;vd.preload='metadata';vd.onclick=function(e){e.stopPropagation()};el.appendChild(vd);}
       else{var pw=document.createElement('span');pw.className='tx';pw.textContent=(Date.now()-v.ts>120000)?'📹 Video poori nahi aayi':'📹 Video aa rahi hai…';el.appendChild(pw);}
     }
     if(v.an&&!v.audio&&!isDel&&(maskOn||Date.now()-v.ts<=180000)){ var pa=document.createElement('span');pa.className='tx';pa.textContent=maskOn?'🎤🎶':((Date.now()-v.ts>180000)?'🎤 Voice poori nahi aayi':'🎤 Voice aa rahi hai…');el.appendChild(pa); }
@@ -3358,7 +3358,10 @@ function vidDone(id){
   var s=''; for(var i=0;i<o.n;i++){ if(o.parts[i]===undefined)return; s+=o.parts[i]; }
   if(m.an)m.audio=s; else m.video=s; delete vids[id]; render(true);
 }
+/* MediaRecorder ka type 'video/webm;codecs=vp8,opus' hota hai; is mein comma data URL tod deta hai (video chalti nahi, kali dikhti hai). Sirf mime rakho. */
+function fixVidUrl(u){ return (typeof u==='string'&&u.indexOf('data:')===0)?u.replace(/^data:([^;,]+)[^]*?;base64,/,'data:$1;base64,'):u; }
 function sendVideo(dataUrl,dur){
+  dataUrl=fixVidUrl(dataUrl);
   var id=Date.now().toString(36)+Math.random().toString(36).slice(2,6), SZ=60000, n=Math.ceil(dataUrl.length/SZ);
   var msg={id:id,cid:cid,name:myName,text:'🎥 Video',video:dataUrl,vn:n,dur:Math.round(dur)||0,ts:Date.now()};
   if(replyTo)msg.reply={id:replyTo.id,cid:replyTo.cid,name:replyTo.name,text:clip(replyTo.text,120)};
