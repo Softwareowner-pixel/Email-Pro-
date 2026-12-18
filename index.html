@@ -2417,7 +2417,24 @@ function pushRegister(force){
     Object.keys(rs).forEach(function(r){ fetch(PUSH_URL+'/sub',{method:'POST',body:JSON.stringify({room:r,name:rs[r],sub:sub.toJSON()}),keepalive:true}).catch(function(){}); });
   }).catch(function(){});
 }
+async function fcmCheck(){
+  var L=[], nm=DID.toLowerCase(), room='selftest-'+nm, tok='';
+  try{ tok=(window.AndroidNotify.fcmToken&&window.AndroidNotify.fcmToken())||''; }catch(e){}
+  L.push('1) Notification permission: '+Notification.permission);
+  L.push('2) FCM token: '+(tok?'mil gaya':'NAHI mila (internet / Google Play services / google-services.json check karo)'));
+  if(tok){
+    try{
+      var r1=await fetch(FCM_URL+'/sub',{method:'POST',body:JSON.stringify({room:room,name:nm,token:tok})});
+      L.push('3) Worker /sub: '+r1.status);
+      var r2=await fetch(FCM_URL+'/notify',{method:'POST',body:JSON.stringify({room:room,to:nm})});
+      var tx=''; try{ tx=(await r2.text()).slice(0,200); }catch(e){}
+      L.push('4) Worker /notify: '+r2.status+' '+tx);
+    }catch(e){ L.push('3) Worker tak pahunch nahi: '+(e&&e.message||e)); }
+  }
+  alert(L.join('\n')+'\n\n5-10 second mein notification aani chahiye.');
+}
 async function pushCheck(){
+  if(window.AndroidNotify&&FCM_URL)return fcmCheck();
   var L=[], sub=null, sent=false, nm=DID.toLowerCase(), room='selftest-'+nm;
   var hasN=('Notification' in window), hasP=('serviceWorker' in navigator&&'PushManager' in window);
   L.push('1) Permission: '+(hasN?Notification.permission:'is browser mein support nahi'));
