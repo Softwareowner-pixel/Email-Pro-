@@ -2388,8 +2388,21 @@ function enableNotif(){
 var PUSH_URL='https://mail-push.softwareowner.workers.dev';   /* yahan apne Cloudflare Worker ka link likho, jaise https://mail-push.xyz.workers.dev */
 var VAPID_PUB='BOFqkyLUZDkMw-XDbcTXZRLXHRDV4YAmem3sQYGTkOigQpkPjc6doO_uAvSBLIGII0hjUnnuqY63-w7uYeVhraw';
 function u8(b64){ var p='='.repeat((4-b64.length%4)%4), r=atob((b64+p).replace(/-/g,'+').replace(/_/g,'/')), o=new Uint8Array(r.length); for(var i=0;i<r.length;i++)o[i]=r.charCodeAt(i); return o; }
+/* ---------- APK ke liye FCM push (Cloudflare Worker: mail-fcm) ---------- */
+var FCM_URL='https://mailfcm.softwareowner.workers.dev', fcmT=0, fcmTry=0, fcmLast='';
+function fcmRegister(force){
+  var nm=myName||ls('dc_name'), tok='';
+  if(!FCM_URL||!nm||!window.AndroidNotify)return;
+  try{ tok=(window.AndroidNotify.fcmToken&&window.AndroidNotify.fcmToken())||''; }catch(e){}
+  if(!tok){ if(fcmTry++<12)setTimeout(function(){ fcmRegister(true); },5000); return; }
+  if(!notifOn())return;
+  var now=Date.now(); if(!force&&tok===fcmLast&&now-fcmT<20000)return; fcmT=now; fcmLast=tok;
+  var rs={},dn=DID.toLowerCase(), rm=ls('dc_room'); if(rm)rs[rm]=ls('dc_peerid')?dn:nm; getCts().forEach(function(c){ rs[ctRoom(c.id)]=dn; });
+  Object.keys(rs).forEach(function(r){ fetch(FCM_URL+'/sub',{method:'POST',body:JSON.stringify({room:r,name:rs[r],token:tok}),keepalive:true}).catch(function(){}); });
+}
 var pushT=0;
 function pushRegister(force){
+  fcmRegister(force);
   var nm=myName||ls('dc_name');
   if(!PUSH_URL||!nm||!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)||Notification.permission!=='granted')return;
   var now=Date.now(); if(!force&&now-pushT<20000)return; pushT=now;
@@ -2434,6 +2447,7 @@ async function pushCheck(){
   alert(L.join('\n'));
 }
 function pushSend(pn){
+  if(FCM_URL&&pn){ try{ fetch(FCM_URL+'/notify',{method:'POST',body:JSON.stringify({room:ls('dc_room'),to:String(pn).trim().toLowerCase()}),keepalive:true}).catch(function(){}); }catch(e){} }
   if(!PUSH_URL||!pn)return;
   try{ fetch(PUSH_URL+'/notify',{method:'POST',body:JSON.stringify({room:ls('dc_room'),to:String(pn).trim().toLowerCase()}),keepalive:true}).catch(function(){}); }catch(e){}
 }

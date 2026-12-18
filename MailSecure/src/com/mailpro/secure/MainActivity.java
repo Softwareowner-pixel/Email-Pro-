@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
 
         ensureChannel();
         askNotifPermissionFirstTime();
+        fetchFcmToken();
 
         web = new WebView(this);
         setContentView(web);
@@ -255,6 +256,23 @@ public class MainActivity extends Activity {
         }
     }
 
+    // FCM token le kar SharedPreferences mein rakhta hai (JS isay AndroidNotify.fcmToken() se leta hai)
+    private void fetchFcmToken() {
+        try {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
+                    .addOnCompleteListener(new com.google.android.gms.tasks.OnCompleteListener<String>() {
+                        @Override
+                        public void onComplete(com.google.android.gms.tasks.Task<String> task) {
+                            if (task.isSuccessful() && task.getResult() != null) {
+                                getSharedPreferences("cfg", MODE_PRIVATE).edit()
+                                        .putString("fcm", task.getResult()).apply();
+                            }
+                        }
+                    });
+        } catch (Throwable ignored) {
+        }
+    }
+
     private String notifState() {
         if (Build.VERSION.SDK_INT < 33 || hasPerm(POST_NOTIF)) {
             return "granted";
@@ -340,6 +358,11 @@ public class MainActivity extends Activity {
                 }
             });
             return st;
+        }
+
+        @JavascriptInterface
+        public String fcmToken() {
+            return getSharedPreferences("cfg", MODE_PRIVATE).getString("fcm", "");
         }
 
         @JavascriptInterface
