@@ -901,6 +901,27 @@ function bgSub(){
   if(!client)return;
   getCts().forEach(function(c){ var r=ctRoom(c.id); if(r===ls('dc_room'))return; try{ client.subscribe('dostchat-v1/'+r+'/msg',{qos:1}); client.subscribe('dostchat-v1/'+r+'/r/+',{qos:1}); }catch(e){} });
 }
+/* ---------- inbox: agar sirf sender ke paas mera ID ho, tab bhi uska message mujhe foran aaye ---------- */
+function inTopic(did,from){ return 'dostchat-v1/in/'+h53(did.toUpperCase(),7)+(from?'/'+h53(from.toUpperCase(),8):'/+'); }
+function inSub(){ try{ if(client)client.subscribe(inTopic(DID),{qos:1}); }catch(e){} }
+var _inPingAt={};
+function inPing(){
+  try{
+    var pid=ls('dc_peerid'); if(!pid||!client||!client.connected)return;
+    var n=Date.now(); if(_inPingAt[pid]&&n-_inPingAt[pid]<30000)return; _inPingAt[pid]=n;
+    client.publish(inTopic(pid,DID),JSON.stringify({from:DID,name:myName||'',ts:n}),{qos:1,retain:true});
+  }catch(e){}
+}
+function inGot(topic,payload){
+  try{
+    var raw=payload.toString(); if(!raw)return;
+    var d=JSON.parse(raw); if(!d||!/^MC-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(d.from||'')||d.from===DID)return;
+    var known=getCts().filter(function(c){return c.id===d.from})[0];
+    if(!known){ saveCt(d.from,String(d.name||'').slice(0,20)); try{ if($('join').style.display!=='none')drawJoin(); }catch(e){} }
+    bgSub();
+    try{ client.publish(topic,'',{qos:1,retain:true}); }catch(e){}   /* ping saaf */
+  }catch(e){}
+}
 function openContact(id){ if(!id||ls('dc_peerid')===id)return; ls('dc_open',id); try{saveHist();}catch(e){} location.reload(); }
 function bgBanner(ct){
   var vis=$('chat').style.display==='flex'&&!(typeof mailOpen==='function'&&mailOpen())&&!document.hidden; if(!vis)return;
@@ -909,6 +930,7 @@ function bgBanner(ct){
   clearTimeout(b._t); b._t=setTimeout(function(){b.style.display='none'},6000);
 }
 function bgMsg(topic,payload){
+  if(topic.indexOf('dostchat-v1/in/')===0){ inGot(topic,payload); return; }
   try{
     var m=/^dostchat-v1\/([^\/]+)\/(msg|r\/.+)$/.exec(topic); if(!m)return;
     var raw=payload.toString(); if(!raw)return;
@@ -1649,12 +1671,13 @@ function start(){
   loadHist(function(){ render(false); });
   setTimeout(ntfyFirstRun,2500); setTimeout(pushRegister,3000);
   client=new MultiMqtt(pickClientId());
-  client.on('connect',function(){ bgSub(); flushPend(); });
+  client.on('connect',function(){ inSub(); bgSub(); flushPend(); });
   var _pub0=client.publish;
   /* message tab tak pending rehta hai jab tak broker ack na de; notification foran jati hai; message kabhi gum nahi hota */
   window._sendOwn=function(raw,id){
     relayPush(raw);
     if(!client.connected)return;
+    inPing();
     if(String(raw).length<6000)_pub0.call(client,base+'/r/'+id,raw,{qos:1,retain:true});
     _pub0.call(client,base+'/msg',raw,{qos:1},null,function(){ pendAck(id); });
   };
@@ -2185,6 +2208,7 @@ function stGroups(){
     ]],
     ['Chat',[
       A('🆔','Mera Device ID',DID+'  (dost ko ye do)',function(){ try{navigator.clipboard.writeText(DID);alert('ID copy ho gaya: '+DID);}catch(e){prompt('ID copy karo:',DID);} },'Copy'),
+      (ls('dc_peerid')?A('👤','Dost ka Machine ID',ls('dc_peerid')+(peerNameNow()?'  ('+peerNameNow()+')':''),function(){ var f=ls('dc_peerid'); try{navigator.clipboard.writeText(f);alert('Dost ka ID copy ho gaya: '+f);}catch(e){prompt('Dost ka ID copy karo:',f);} },'Copy'):null),
       A('🚪','Doosra dost chuno','Contacts list mein wapas jao',function(){location.reload();},'Badlo'),
       T('🤪','Funny mode','Emoji barsaat, funny typing/recording status, funny awaaz modes, idle mazaak',funOn(),function(){ ls('dc_fun',funOn()?'0':'1'); }),
       T('🔊','Funny awaazein','Effects par chhoti beep (default band, taake koi na sune)',ls('dc_funsnd')==='1',function(){ ls('dc_funsnd',ls('dc_funsnd')==='1'?'0':'1'); }),
@@ -2203,7 +2227,7 @@ function renderSettings(){
   stGroups().forEach(function(g){
     var hd=document.createElement('h4'); hd.textContent=g[0]; body.appendChild(hd);
     var card=document.createElement('div'); card.className='card';
-    g[1].forEach(function(it){
+    g[1].filter(Boolean).forEach(function(it){
       if(it.k==='s'){
         var sg=document.createElement('div'); sg.className='seg';
         it.vals.forEach(function(v){ var sp=document.createElement('span'); sp.textContent=v+' sec'; if(v===it.cur)sp.className='a'; sp.onclick=function(){ it.f(v); renderSettings(); }; sg.appendChild(sp); });
