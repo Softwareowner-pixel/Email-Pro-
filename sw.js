@@ -1,5 +1,5 @@
 /* Mail - auto update service worker (network-first) */
-var CACHE='mail-v49';
+var CACHE='mail-v50';
 var FILES=['./','index.html','vault.js','game.js','extra.js','game.html','games.html','xo.html','fw.html','vs.html','iq.html','lafz.html','ekline.html','manifest.json','icon-192.png'];
 
 self.addEventListener('install',function(e){

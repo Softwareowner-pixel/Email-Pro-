@@ -1088,7 +1088,7 @@ function maskApply(on){
   else if(window._dcOn){ var _dr=ls('dc_room'); $('in').value=(_dr&&ls('dc_draft|'+_dr))||''; updIcon(); lastIn=null; growIn(); }   /* chat wapis text mein aaye to pending draft wapis */
   setStatus(); render(false);
 }
-function hideChat(){ try{camClose();}catch(e){} if(window.gameClose)gameClose(); closeSettings(); try{selExit();}catch(e){} stopRec(true); if(sqSet()&&!maskOn)maskApply(true); }
+function hideChat(){ try{camClose();}catch(e){} try{if(window._cfmClose)window._cfmClose();}catch(e){} if(window.gameClose)gameClose(); closeSettings(); try{selExit();}catch(e){} stopRec(true); if(sqSet()&&!maskOn)maskApply(true); }
 function setSq(){
   var c=prompt('Search ka secret code likho (kam se kam 3 akshar)'); if(c===null)return;
   c=c.trim().toLowerCase();
@@ -3110,9 +3110,33 @@ function sendPhotoFile(f,done){
 }
 $('fi').onchange=function(){
   var fl=Array.prototype.slice.call(this.files||[],0,10); this.value=''; pickDone(); if(!fl.length)return;
-  (function nx(i){ if(i>=fl.length)return; var f=fl[i]; if(/^video\//.test(f.type)){ sendVideoFile(f); nx(i+1); return; } sendPhotoFile(f,function(){ setTimeout(function(){nx(i+1)},60); }); })(0);
+  confirmMedia(fl,function(){ (function nx(i){ if(i>=fl.length)return; var f=fl[i]; if(/^video\//.test(f.type)){ sendVideoFile(f); nx(i+1); return; } sendPhotoFile(f,function(){ setTimeout(function(){nx(i+1)},60); }); })(0); });
 };
-$('fv').onchange=function(){ var f=this.files[0]; this.value=''; pickDone(); if(f)sendVideoFile(f); };
+$('fv').onchange=function(){ var f=this.files[0]; this.value=''; pickDone(); if(f)confirmMedia([f],function(){ sendVideoFile(f); }); };
+/* ---------- gallery se chuni photo/video: pehle preview, phir Bhejo ---------- */
+function confirmMedia(files,go){
+  if(window._cfmClose)window._cfmClose();
+  var urls=[], o=document.createElement('div');
+  o.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;background:#000;color:#fff;font:600 15px Roboto,system-ui,sans-serif;display:flex;flex-direction:column';
+  function close(){ urls.forEach(function(u){try{URL.revokeObjectURL(u)}catch(e){}}); urls=[]; if(o.parentNode)o.parentNode.removeChild(o); window._cfmClose=null; }
+  window._cfmClose=close;
+  var isVid=/^video\//.test(files[0].type), u0=URL.createObjectURL(files[0]); urls.push(u0);
+  var big=document.createElement(isVid?'video':'img');
+  big.style.cssText='flex:1;min-height:0;width:100%;object-fit:contain;background:#000;padding-top:env(safe-area-inset-top,0px)';
+  if(isVid){ big.controls=true; big.muted=true; big.setAttribute('playsinline',''); big.src=u0; } else big.src=u0;
+  o.appendChild(big);
+  if(files.length>1){
+    var row=document.createElement('div'); row.style.cssText='display:flex;gap:6px;overflow-x:auto;padding:8px 12px';
+    files.forEach(function(f,i){ if(/^video\//.test(f.type))return; var u=URL.createObjectURL(f); urls.push(u); var t=document.createElement('img'); t.src=u; t.style.cssText='width:56px;height:56px;object-fit:cover;border-radius:8px;flex:none;opacity:'+(i?'.6':'1'); t.onclick=function(){ if(!isVid)big.src=u; }; row.appendChild(t); });
+    o.appendChild(row);
+  }
+  var bar=document.createElement('div'); bar.style.cssText='display:flex;gap:12px;padding:12px 14px calc(16px + env(safe-area-inset-bottom,0px))';
+  function B(t,bg,f){ var b=document.createElement('button'); b.type='button'; b.textContent=t; b.style.cssText='flex:1;border:0;border-radius:24px;height:50px;color:#fff;font:600 16px Roboto,system-ui,sans-serif;background:'+bg; b.onclick=f; return b; }
+  bar.appendChild(B('✕ Cancel','rgba(255,255,255,.2)',close));
+  bar.appendChild(B('➤ Bhejo'+(files.length>1?' ('+files.length+')':''),'#00a884',function(){ close(); go(); }));
+  o.appendChild(bar); document.body.appendChild(o);
+}
+
 
 /* ---------- live camera: photo kheencho ya video record karo, seedha chat mein bhejo ---------- */
 var _cam=null; window._camOn=false;
