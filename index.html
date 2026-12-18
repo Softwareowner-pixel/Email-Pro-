@@ -2463,8 +2463,23 @@ async function pushCheck(){
   if(sent)L.push('\nAb 5-10 second mein is phone par notification aani chahiye. Na aaye to masla worker ya phone ki battery setting mein hai.');
   alert(L.join('\n'));
 }
-function pushSend(pn){
-  if(FCM_URL&&pn){ try{ fetch(FCM_URL+'/notify',{method:'POST',body:JSON.stringify({room:ls('dc_room'),to:String(pn).trim().toLowerCase()}),keepalive:true}).catch(function(){}); }catch(e){} }
+/* ---------- delivered tick (app band ho tab bhi): APK ko FCM milte hi Worker ko ack jata hai, yahan poll hota hai ---------- */
+var ackBusy=0;
+function ackPoll(){
+  if(!FCM_URL||!client||ackBusy||document.hidden)return;
+  var rm=ls('dc_room'); if(!rm)return;
+  var now=Date.now(), ids=Object.keys(all).filter(function(i){ var m=all[i]; return m&&m.cid===cid&&!m.deleted&&!dlv[i]&&!pend[i]&&now-m.ts<180000; }).slice(0,20);
+  if(!ids.length)return;
+  ackBusy=1;
+  fetch(FCM_URL+'/acks',{method:'POST',body:JSON.stringify({room:rm,ids:ids})}).then(function(r){ return r.json(); }).then(function(j){
+    ackBusy=0; var ch=false;
+    ((j&&j.done)||[]).forEach(function(i){ if(!dlv[i]){ dlv[i]=1; ch=true; } });
+    if(ch)render(true);
+  }).catch(function(){ ackBusy=0; });
+}
+setInterval(ackPoll,3000);
+function pushSend(pn,id){
+  if(FCM_URL&&pn){ try{ fetch(FCM_URL+'/notify',{method:'POST',body:JSON.stringify({room:ls('dc_room'),to:String(pn).trim().toLowerCase(),id:id||''}),keepalive:true}).catch(function(){}); }catch(e){} }
   if(!PUSH_URL||!pn)return;
   try{ fetch(PUSH_URL+'/notify',{method:'POST',body:JSON.stringify({room:ls('dc_room'),to:String(pn).trim().toLowerCase()}),keepalive:true}).catch(function(){}); }catch(e){}
 }
@@ -2494,7 +2509,7 @@ function relayText(text,id){
   if(!ntfyOn()&&!PUSH_URL)return;
   if(id){ if(pushedIds[id])return; pushedIds[id]=1; }
   var pn=peerNameNow(), pid=ls('dc_peerid'); if(!pn&&!pid)return;
-  pushSend(pid||pn);
+  pushSend(pid||pn,id);
   if(!ntfyOn()||!pn)return;
   ntfyTopic(pn,function(t){
     var base0=location.origin+location.pathname.replace(/[^\/]*$/,'');
