@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mail</string>
+    <!-- Default site link. If it fails to open (error), the app asks for the correct link once.
+         Change it here to rebuild with another link. -->
+    <string name="app_url">https://softwareowner-pixel.github.io/Email-Pro-/</string>
+</resources>
