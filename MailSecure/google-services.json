@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "725794006996",
+    "project_id": "email-a1e2f",
+    "storage_bucket": "email-a1e2f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:725794006996:android:95d8674d64648c208b5841",
+        "android_client_info": {
+          "package_name": "com.mailpro.secure"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDqw88z6D9dcBB2qycd_vKvLmPBR5DQ_YM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
