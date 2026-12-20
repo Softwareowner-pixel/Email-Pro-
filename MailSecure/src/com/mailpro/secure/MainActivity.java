@@ -424,6 +424,23 @@ public class MainActivity extends Activity {
             return getSharedPreferences("cfg", MODE_PRIVATE).getString("fcm", "");
         }
 
+        // Phone hilane / ulta rakhne par: app poori band + recents (pending) list se gayab
+        @JavascriptInterface
+        public void closeApp() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        hideFromRecents();
+                        leaving = false;
+                        finishAndRemoveTask();
+                    } catch (Throwable t) {
+                        finish();
+                    }
+                }
+            });
+        }
+
         @JavascriptInterface
         public void show(String title, String body, String tag) {
             showNotification(title, body, tag);

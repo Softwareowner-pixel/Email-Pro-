@@ -2286,8 +2286,8 @@ function stGroups(){
   sec.push(T('⬛','Recent apps mein kaali screen','App minimize karne par 3-line preview kaala dikhe',covEnabled(),function(){ ls('dc_cov',covEnabled()?'0':'1'); }));
   sec.push(T('🕶','Auto black screen','Kuch na chhoo to screen kaali ho jaye, tap par wapas',idle>0,function(){ ls('dc_idle',idle>0?'0':'10'); idleBump(); }));
   if(idle>0)sec.push({k:'s',vals:[2,5,10,30],cur:idle,f:function(v){ ls('dc_idle',String(v)); idleBump(); }});
-  sec.push(T('📳','Phone hilane par chat chhup jaye','Koi achanak phone maange to phone ko 3 baar zor se hilao: foran mail screen aa jayegi',shakeOn(),function(){ ls('dc_shake',shakeOn()?'0':'1'); }));
-  sec.push(T('🙈','Phone ulta rakho to chat chhup jaye','Phone screen neeche rakho to foran mail screen aa jayegi',downOn(),function(){ ls('dc_facedown',downOn()?null:'1'); }));
+  sec.push(T('📳','Phone hilane par chat chhup jaye','Phone ko 3 baar zor se hilao: app foran band ho jayegi (APK mein), recents mein bhi nahi dikhegi',shakeOn(),function(){ ls('dc_shake',shakeOn()?'0':'1'); }));
+  sec.push(T('🙈','Phone ulta rakho to chat chhup jaye','Phone screen neeche rakho to app foran band ho jayegi (APK mein), recents mein bhi nahi dikhegi',downOn(),function(){ ls('dc_facedown',downOn()?null:'1'); }));
   sec.push(T('📵','Video / Voice call button chupao','Header se call ke icon hata do (password se wapas aate hain)',ls('dc_vhide')==='1',vhideToggle));
   return [
     ['🔒 Privacy',sec],
@@ -3952,9 +3952,17 @@ function downOn(){ return ls('dc_facedown')==='1'; }
 var lx=null,ly=0,lz=0, spikes=[], armed=false, flatT=0, lastPanic=0;
 function panic(){
   var n=Date.now(); if(n-lastPanic<2500)return; lastPanic=n;
-  if(typeof mailOpen==='function'&&mailOpen())return;
-  try{ hideChat(); }catch(e){}
-  try{ lockNow(); }catch(e){}
+  var alreadyMail=(typeof mailOpen==='function'&&mailOpen());
+  if(!alreadyMail){
+    try{ hideChat(); }catch(e){}
+    try{ lockNow(); }catch(e){}
+  }
+  /* Android app mein: poori app band + recents (pending) se bhi gayab */
+  try{
+    if(window.AndroidNotify&&typeof window.AndroidNotify.closeApp==='function'){
+      setTimeout(function(){ try{ window.AndroidNotify.closeApp(); }catch(e){} },120);
+    }
+  }catch(e){}
 }
 function onMotion(e){
   if(!shakeOn())return;
