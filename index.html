@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <title>Mail</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<script>(function(){var u=navigator.userAgent||'';if(/iPad|iPhone|iPod/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))document.documentElement.classList.add('ios');})();</script>
+<style id="boot">html{background:#f6f8fc}body{visibility:hidden}</style>
+<script>setTimeout(function(){var b=document.getElementById('boot');if(b)b.remove();},3500);</script>
 <meta name="theme-color" content="#f6f8fc">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -557,9 +560,9 @@ header .av{width:34px;height:34px;margin:0 3px 0 0;font-size:16px}
 
 /* ===== iPhone fix: frame/screen jump, keyboard shift, auto-zoom ===== */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-html,body{height:100%;height:-webkit-fill-available;height:100dvh}
-body{position:fixed;left:0;right:0;top:var(--vt,0px);bottom:auto;width:100%;height:var(--vh,100dvh);min-height:0}
-#mail,#setp{top:var(--vt,0px)!important;bottom:auto!important;height:var(--vh,100dvh)!important}
+html.ios,html.ios body{height:100%;height:-webkit-fill-available;height:100dvh}
+html.ios body{position:fixed;left:0;right:0;top:var(--vt,0px);bottom:auto;width:100%;height:var(--vh,100dvh);min-height:0}
+html.ios #mail,html.ios #setp{top:var(--vt,0px)!important;bottom:auto!important;height:var(--vh,100dvh)!important}
 input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),textarea,select{font-size:16px!important}
 .pill textarea{font-size:16px!important}
 #emp{max-height:58dvh}
@@ -1636,7 +1639,7 @@ function HubCon(base,id){
       if(d.t==='m'){
         if(d.ts&&d.ts>lastTs)lastTs=d.ts;
         if(d.s&&d.s>maxS){ maxS=d.s; ackSoon(); }
-        emit('message',d.k,d.p,{retain:!!d.r});
+        emit('message',d.k,d.p,{retain:!!d.r,queued:!!d.s});
       }
       else if(d.t==='a'){ settle(d.k,true); }
       else if(d.t==='pong'){ pongOk=true; }
@@ -1712,6 +1715,7 @@ function MultiMqtt(id){
     c.on('error',function(){});
     c.on('message',function(tp,pl,pk){
       if(/\/rtc$/.test(tp)){   /* call signalling 2 broker se aaye to ek hi baar chalao */
+        if(pk&&pk.queued)return;   /* hub ne purana save kiya hua call signal: ignore (warna purani call baar baar bajti / nayi call kat jati) */
         var k=pl.toString(), n=Date.now();
         if(rtcSeen[k]&&n-rtcSeen[k]<30000)return;
         rtcSeen[k]=n; Object.keys(rtcSeen).forEach(function(x){ if(n-rtcSeen[x]>60000)delete rtcSeen[x]; });
@@ -2283,6 +2287,8 @@ function stGroups(){
   sec.push(T('⬛','Recent apps mein kaali screen','App minimize karne par 3-line preview kaala dikhe',covEnabled(),function(){ ls('dc_cov',covEnabled()?'0':'1'); }));
   sec.push(T('🕶','Auto black screen','Kuch na chhoo to screen kaali ho jaye, tap par wapas',idle>0,function(){ ls('dc_idle',idle>0?'0':'10'); idleBump(); }));
   if(idle>0)sec.push({k:'s',vals:[2,5,10,30],cur:idle,f:function(v){ ls('dc_idle',String(v)); idleBump(); }});
+  sec.push(T('📳','Phone hilane par chat chhup jaye','Koi achanak phone maange to phone ko 3 baar zor se hilao: foran mail screen aa jayegi',shakeOn(),function(){ ls('dc_shake',shakeOn()?'0':'1'); }));
+  sec.push(T('🙈','Phone ulta rakho to chat chhup jaye','Phone screen neeche rakho to foran mail screen aa jayegi',downOn(),function(){ ls('dc_facedown',downOn()?null:'1'); }));
   sec.push(T('📵','Video / Voice call button chupao','Header se call ke icon hata do (password se wapas aate hain)',ls('dc_vhide')==='1',vhideToggle));
   return [
     ['Privacy aur Security',sec],
@@ -2374,6 +2380,7 @@ document.addEventListener('visibilitychange',function(){ if(!document.hidden&&_p
 var coverT=null, coverAt=0, coverEdge=false;
 function coverOn(why){
   if(!covEnabled()&&!idleHold)return;
+  if(pc&&!document.hidden)return;   /* call chal rahi ho aur app saamne ho to screen kaali na ho */
   var was=$('cover').style.display==='block';
   if(why==='edge'){ if(!was)coverEdge=true; } else coverEdge=false;
   $('cover').style.display='block'; coverAt=Date.now();
@@ -3367,6 +3374,18 @@ var RTC_CFG={iceServers:[
   {urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},
   {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}
 ]};
+var iceLoaded=0;
+async function loadIce(){
+  if(iceLoaded&&Date.now()-iceLoaded<3600000)return;
+  try{
+    var ac=new AbortController(), tm=setTimeout(function(){ ac.abort(); },3500);
+    var r=await fetch(String(window.HUB_URL||'').replace(/^ws/,'http')+'/turn',{signal:ac.signal,cache:'no-store'});
+    clearTimeout(tm); var j=await r.json();
+    if(j&&j.iceServers&&j.iceServers.length){ RTC_CFG={iceServers:[{urls:['stun:stun.l.google.com:19302']}].concat(j.iceServers)}; }
+    iceLoaded=Date.now();
+  }catch(e){}
+}
+setTimeout(loadIce,4000);
 var iceQ=[];
 function addIce(c){
   if(pc&&pc.remoteDescription&&pc.remoteDescription.type)pc.addIceCandidate(c).catch(function(){});
@@ -3376,7 +3395,7 @@ function flushIce(){
   var q=iceQ; iceQ=[];
   q.forEach(function(c){ try{pc.addIceCandidate(c).catch(function(){});}catch(e){} });
 }
-function rtcSend(d){ if(client&&client.connected)client.publish(base+'/rtc',JSON.stringify(d),{qos:1}); }
+function rtcSend(d){ d.t=Date.now(); if(client&&client.connected)client.publish(base+'/rtc',JSON.stringify(d),{qos:1}); }
 function newPc(){
   var p=new RTCPeerConnection(RTC_CFG);
   p.onicecandidate=function(e){ if(e.candidate) rtcSend({kind:'ice',cid:cid,candidate:e.candidate}); };
@@ -3389,12 +3408,17 @@ function newPc(){
     if(s==='connected'||s==='completed'){ if(callInfo&&!callInfo.conn)callInfo.conn=Date.now(); setCallState('Connected'); var rv=$('remoteV'); var pl=rv.play(); if(pl&&pl.catch)pl.catch(function(){}); }
     else if(s==='checking')setCallState('Jud raha hai…');
   };
-  p.onconnectionstatechange=function(){ if(p.connectionState==='failed'||p.connectionState==='disconnected')endCall(true); };
+  p.onconnectionstatechange=function(){
+    var st=p.connectionState; clearTimeout(p._dt);
+    if(st==='failed')endCall(true);
+    else if(st==='disconnected'){ setCallState('Net kamzor hai…'); p._dt=setTimeout(function(){ if(pc===p&&p.connectionState==='disconnected')endCall(true); },10000); }
+    else if(st==='connected')setCallState('Connected');
+  };
   return p;
 }
 function setCallState(t){ $('callstate').textContent=t; }
 async function getMedia(voice){
-  try{ localStream=await askMedia(!voice); }
+  try{ pickMark(); localStream=await askMedia(!voice); }
   catch(e){
     if(!voice && e && e.name!=='NoMedia'){   /* camera na chale to sirf awaz se call */
       localStream=await askMedia(false);
@@ -3407,6 +3431,7 @@ async function startCall(voice){
   voice=(voice===true);
   if(!client||!client.connected){alert('Pehle chat connect ho jaye.');return;}
   try{ await getMedia(voice); }catch(e){ alert(mediaErr(e,!voice)); return; }
+  await loadIce();
   pc=newPc();
   localStream.getTracks().forEach(function(t){pc.addTrack(t,localStream)});
   $('cv-cam').style.display=voice?'none':'';
@@ -3416,6 +3441,7 @@ async function startCall(voice){
   rtcSend({kind:'offer',cid:cid,name:myName,voice:voice,sdp:offer}); relayText(voice?'Voice call aa rahi hai':'Video call aa rahi hai');
 }
 function rtcHandle(d){
+  if(d&&d.t&&Date.now()-d.t>300000)return;   /* 5 minute se purana call signal bekar */
   if(d.kind==='offer'){
     if(pc){ rtcSend({kind:'busy',cid:cid,to:d.cid}); return; }
     iceQ=[]; pendingOffer=d; callPeerCid=d.cid; callPeerName=d.name||'Dost';
@@ -3430,6 +3456,7 @@ async function acceptCall(){
   $('ringbar').style.display='none'; var off=pendingOffer; pendingOffer=null;
   if(!off)return;
   try{ await getMedia(!!off.voice); }catch(e){ alert(mediaErr(e,!off.voice)); rtcSend({kind:'end',cid:cid}); return; }
+  await loadIce();
   pc=newPc();
   localStream.getTracks().forEach(function(t){pc.addTrack(t,localStream)});
   $('cv-cam').style.display=off.voice?'none':'';
@@ -3557,8 +3584,10 @@ function applyVHide(){ var h=ls('dc_vhide')==='1'?'none':''; $('vcall').style.di
 (function(){
   var vv=window.visualViewport, root=document.documentElement, raf=0;
   function isField(el){ return el&&/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)||(el&&el.isContentEditable); }
+  var IOS=root.classList.contains('ios');
   function apply(){
     raf=0;
+    if(!IOS)return;   /* Android: window khud chhota hota hai, koi hack nahi */
     var h=vv?vv.height:window.innerHeight, t=vv?vv.offsetTop:0;
     root.style.setProperty('--vh',Math.round(h)+'px');
     root.style.setProperty('--vt',Math.max(0,Math.round(t))+'px');
@@ -3566,7 +3595,7 @@ function applyVHide(){ var h=ls('dc_vhide')==='1'?'none':''; $('vcall').style.di
     if(window.pageYOffset||document.documentElement.scrollTop||document.body.scrollTop){ window.scrollTo(0,0); }
   }
   function fix(){ if(!raf)raf=requestAnimationFrame(apply); }
-  function settle(){ fix(); [60,200,400,700].forEach(function(d){ setTimeout(function(){ fix(); if(!isField(document.activeElement)){ root.style.removeProperty('--vt'); window.scrollTo(0,0); } },d); }); }
+  function settle(){ if(!IOS)return; fix(); [60,200,400,700].forEach(function(d){ setTimeout(function(){ fix(); if(!isField(document.activeElement)){ root.style.removeProperty('--vt'); window.scrollTo(0,0); } },d); }); }
   if(vv){ vv.addEventListener('resize',function(){ fix(); var box=$('msgs'); if(box&&isField(document.activeElement)&&document.activeElement.id==='in')box.scrollTop=box.scrollHeight; }); vv.addEventListener('scroll',fix); }
   window.addEventListener('resize',fix);
   window.addEventListener('orientationchange',function(){ setTimeout(settle,150); });
@@ -3583,6 +3612,7 @@ applyVHide();
 applyDark();
 updIcon();
 lockNow();
+requestAnimationFrame(function(){ var b=document.getElementById('boot'); if(b)b.remove(); });
 </script>
 <script>
 (function(){function hh(){var h=document.querySelector('header');if(!h)return;document.documentElement.style.setProperty('--hh',(h.offsetHeight+4)+'px');}
@@ -3787,6 +3817,169 @@ setInterval(function(){
     lastNudge=now; ftoast(R(NUDGES),5000,function(){ tt.classList.remove('on'); funPanel(true); });
   }catch(e){}
 },20000);
+})();
+</script>
+<style id="sched-css">
+#schM{position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center}
+#schM.on{display:flex}
+#schB{background:#fff;color:#111b21;width:min(92%,340px);border-radius:14px;padding:16px;box-shadow:0 4px 20px rgba(0,0,0,.25);max-height:86%;overflow:auto;font-size:15px}
+body.dark #schB{background:#233138;color:#e9edef}
+#schB h3{margin:0 0 8px;font-size:17px}
+#schB .sp{background:rgba(0,0,0,.06);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:14px;overflow-wrap:anywhere}
+body.dark #schB .sp{background:rgba(255,255,255,.08)}
+#schB input[type=datetime-local]{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:1px solid #bbb;border-radius:8px;background:transparent;color:inherit}
+#schB .qk{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+#schB .qk button,#schB .ac button{border:0;border-radius:18px;padding:9px 14px;font-size:14px;background:rgba(0,0,0,.08);color:inherit}
+body.dark #schB .qk button{background:rgba(255,255,255,.12)}
+#schB .ac{display:flex;gap:8px;justify-content:flex-end}
+#schB .ac .go{background:#008069;color:#fff;font-weight:bold}
+#schB .er{color:#d93025;font-size:13px;min-height:16px;margin-bottom:6px}
+#schB .ls{margin-top:14px;border-top:1px solid rgba(128,128,128,.3);padding-top:10px}
+#schB .ls .it{display:flex;gap:8px;align-items:center;margin-bottom:8px;font-size:13px}
+#schB .ls .it span{flex:1;overflow-wrap:anywhere}
+#schB .ls .it button{border:0;border-radius:14px;padding:6px 12px;font-size:13px;background:#d93025;color:#fff}
+</style>
+<script id="sched-js">
+/* ===== Scheduled send: send button ko dabaye rakho -> waqt chuno -> message us waqt khud chala jayega ===== */
+(function(){
+var sb=$('send'); if(!sb)return;
+var lpT=0, lpFired=false, dlg=null;
+function skey(){ return 'dc_sched|'+(ls('dc_room')||''); }
+function load(){ try{ var a=JSON.parse(ls(skey())||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function save(a){ ls(skey(),a.length?JSON.stringify(a):null); }
+function fmt(ms){ try{ return new Date(ms).toLocaleString([],{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}); }catch(e){ return String(new Date(ms)); } }
+function toInput(ms){ var d=new Date(ms-new Date().getTimezoneOffset()*60000); return d.toISOString().slice(0,16); }
+function clipT(t,n){ t=String(t||''); return t.length>n?t.slice(0,n-1)+'…':t; }
+function el(tag,cls,txt){ var e=document.createElement(tag); if(cls)e.className=cls; if(txt!=null)e.textContent=txt; return e; }
+
+function fire(it){
+  var text=it.text;
+  try{ if(typeof funCmd==='function')text=funCmd(text); }catch(e){}
+  var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:text,ts:Date.now()};
+  if(it.reply)msg.reply=it.reply;
+  merge([msg]); try{ $('msgs').scrollTop=$('msgs').scrollHeight; }catch(e){}
+  client.publish(base+'/msg',JSON.stringify(msg),{qos:1});
+}
+function tick(){
+  if(!window._dcOn||!client||!base)return;
+  var list=load(); if(!list.length)return;
+  var now=Date.now(), keep=[], due=[];
+  list.forEach(function(it){ (it.at<=now?due:keep).push(it); });
+  if(!due.length)return;
+  save(keep);   /* pehle hata do, taake do baar na chale */
+  due.sort(function(a,b){ return a.at-b.at; });
+  var failed=[];
+  due.forEach(function(it){ try{ fire(it); }catch(e){ failed.push(it); } });
+  if(failed.length)save(keep.concat(failed));
+  else if(window.ftoast)ftoast('⏰ Scheduled message bhej diya',2500);
+}
+setInterval(tick,3000);
+document.addEventListener('visibilitychange',function(){ if(!document.hidden)tick(); });
+window.addEventListener('focus',tick);
+window.addEventListener('online',tick);
+
+function close(){ if(dlg)dlg.classList.remove('on'); }
+function build(){
+  if(dlg)return;
+  dlg=el('div'); dlg.id='schM';
+  dlg.addEventListener('click',function(e){ if(e.target===dlg)close(); });
+  document.body.appendChild(dlg);
+}
+function open(){
+  var text=$('in').value.trim(), list=load();
+  if(!text&&!list.length)return false;
+  build(); dlg.textContent='';
+  var b=el('div'); b.id='schB'; dlg.appendChild(b);
+  if(text){
+    b.appendChild(el('h3',null,'⏰ Message kab bhejna hai?'));
+    b.appendChild(el('div','sp',clipT(text,120)));
+    var inp=el('input'); inp.type='datetime-local';
+    var def=Date.now()+10*60000; inp.value=toInput(def); inp.min=toInput(Date.now());
+    b.appendChild(inp);
+    var qk=el('div','qk'); b.appendChild(qk);
+    [['10 min',function(){ return Date.now()+10*60000; }],['1 ghanta',function(){ return Date.now()+3600000; }],['Kal subah 8',function(){ var d=new Date(); d.setDate(d.getDate()+1); d.setHours(8,0,0,0); return d.getTime(); }]].forEach(function(q){
+      var bt=el('button',null,q[0]); bt.type='button'; bt.onclick=function(){ inp.value=toInput(q[1]()); }; qk.appendChild(bt);
+    });
+    var er=el('div','er'); b.appendChild(er);
+    var ac=el('div','ac'); b.appendChild(ac);
+    var c=el('button',null,'Cancel'); c.type='button'; c.onclick=close; ac.appendChild(c);
+    var g=el('button','go','Schedule karo'); g.type='button'; ac.appendChild(g);
+    g.onclick=function(){
+      var at=new Date(inp.value).getTime();
+      if(!at||isNaN(at)||at<Date.now()+5000){ er.textContent='Aane wala waqt chuno.'; return; }
+      var it={id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),text:text,at:at};
+      try{ if(replyTo)it.reply={id:replyTo.id,cid:replyTo.cid,name:replyTo.name,text:clip(replyTo.text,120)}; }catch(e){}
+      var a=load(); a.push(it); save(a);
+      $('in').value=''; try{ replyTo=null; updateBar(); lastIn=null; growIn(); }catch(e){} try{ updIcon(); }catch(e){}
+      close(); if(window.ftoast)ftoast('⏰ '+fmt(at)+' par bheja jayega',3200);
+    };
+  }
+  if(list.length){
+    var ls2=el('div',text?'ls':''); b.appendChild(ls2);
+    ls2.appendChild(el('h3',null,'Scheduled messages ('+list.length+')'));
+    list.sort(function(a,b2){ return a.at-b2.at; }).forEach(function(it){
+      var r=el('div','it'); ls2.appendChild(r);
+      r.appendChild(el('span',null,fmt(it.at)+' - '+clipT(it.text,50)));
+      var x=el('button',null,'Hatao'); x.type='button';
+      x.onclick=function(){ save(load().filter(function(z){ return z.id!==it.id; })); open(); };
+      r.appendChild(x);
+    });
+    if(!text){ var ac2=el('div','ac'); b.appendChild(ac2); var c2=el('button',null,'Band karo'); c2.type='button'; c2.onclick=close; ac2.appendChild(c2); }
+  }
+  dlg.classList.add('on');
+  return true;
+}
+sb.addEventListener('pointerdown',function(){
+  lpFired=false; clearTimeout(lpT);
+  lpT=setTimeout(function(){
+    if(typeof editing!=='undefined'&&editing)return;
+    if(open()){ lpFired=true; try{ if(navigator.vibrate)navigator.vibrate(20); }catch(e){} }
+  },550);
+});
+['pointerup','pointerleave','pointercancel'].forEach(function(n){ sb.addEventListener(n,function(){ clearTimeout(lpT); }); });
+sb.addEventListener('contextmenu',function(e){ e.preventDefault(); });
+/* lamba dabane ke baad jo click aata hai use rok do (warna message foran chala jata) */
+sb.addEventListener('click',function(e){ if(lpFired){ lpFired=false; e.stopImmediatePropagation(); e.preventDefault(); } });
+})();
+</script>
+<script id="panic-js">
+/* ===== Privacy: phone hilao ya ulta rakho -> chat foran gayab (mail screen) ===== */
+function shakeOn(){ return ls('dc_shake')!=='0'; }
+function downOn(){ return ls('dc_facedown')==='1'; }
+(function(){
+var lx=null,ly=0,lz=0, spikes=[], armed=false, flatT=0, lastPanic=0;
+function panic(){
+  var n=Date.now(); if(n-lastPanic<2500)return; lastPanic=n;
+  if(typeof mailOpen==='function'&&mailOpen())return;
+  try{ hideChat(); }catch(e){}
+  try{ lockNow(); }catch(e){}
+}
+function onMotion(e){
+  if(!shakeOn())return;
+  var a=e.accelerationIncludingGravity; if(!a||a.x==null)return;
+  if(lx!==null){
+    var d=Math.abs(a.x-lx)+Math.abs(a.y-ly)+Math.abs(a.z-lz), n=Date.now();
+    if(d>30){
+      spikes.push(n); spikes=spikes.filter(function(t){ return n-t<1000; });
+      if(spikes.length>=3){ spikes=[]; panic(); }
+    }
+  }
+  lx=a.x; ly=a.y; lz=a.z;
+}
+function onOri(e){
+  if(!downOn()||e.beta==null)return;
+  var down=Math.abs(e.beta)>155&&Math.abs(e.gamma||0)<35;
+  if(down){ if(!flatT)flatT=setTimeout(function(){ flatT=0; panic(); },600); }
+  else if(flatT){ clearTimeout(flatT); flatT=0; }
+}
+function arm(){ if(armed)return; armed=true; window.addEventListener('devicemotion',onMotion); window.addEventListener('deviceorientation',onOri); }
+try{
+  if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){
+    /* iPhone: pehle tap par ijazat maangta hai */
+    document.addEventListener('click',function once(){ document.removeEventListener('click',once,true);
+      try{ DeviceMotionEvent.requestPermission().then(function(r){ if(r==='granted')arm(); }).catch(function(){}); }catch(e){} },true);
+  } else arm();
+}catch(e){}
 })();
 </script>
 <script src="vault.js"></script>
