@@ -1,0 +1,153 @@
+/* mail-hub: apna chhota "broker" (Cloudflare Worker + Durable Object).
+   - WebSocket /ws : live messages (subscribe / publish / retained)
+   - POST /pub     : HTTP se foran bhejna (WebSocket abhi connect na ho tab bhi)
+   - jo dost offline ho uske QoS1 messages 3 din tak save rehte hain, wapas aate hi mil jate hain */
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': '*' };
+const MAX_PAYLOAD = 900000, MAX_TOPIC = 300, MAX_FILTERS = 400;
+const INBOX_TTL = 3 * 86400000, RET_TTL = 30 * 86400000, INBOX_CAP = 1500, BATCH = 400;
+
+export default {
+  async fetch(req, env) {
+    const u = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    if (u.pathname === '/') return new Response('mail-hub ok', { headers: CORS });
+    const stub = env.HUB.get(env.HUB.idFromName('main'));
+    return stub.fetch(req);
+  }
+};
+
+function match(f, t) {
+  const a = f.split('/'), b = t.split('/');
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === '#') return true;
+    if (i >= b.length) return false;
+    if (a[i] !== '+' && a[i] !== b[i]) return false;
+  }
+  return a.length === b.length;
+}
+
+export class Hub {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.sql = ctx.storage.sql;
+    this.socks = new Map();   /* clientId -> {id, ws, ok, more} */
+    this.subs = new Map();    /* clientId -> Set(filter) (disk par bhi, taake offline dost ke liye queue ban sake) */
+    this.inN = 0;
+    const q = (s, ...a) => this.sql.exec(s, ...a);
+    q('CREATE TABLE IF NOT EXISTS ret(topic TEXT PRIMARY KEY, p TEXT, ts INTEGER)');
+    q('CREATE TABLE IF NOT EXISTS subs(client TEXT, f TEXT, PRIMARY KEY(client, f))');
+    q('CREATE TABLE IF NOT EXISTS inbox(seq INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT, topic TEXT, p TEXT, ts INTEGER)');
+    q('CREATE INDEX IF NOT EXISTS inbox_c ON inbox(client, seq)');
+    for (const r of q('SELECT client, f FROM subs').toArray()) {
+      if (!this.subs.has(r.client)) this.subs.set(r.client, new Set());
+      this.subs.get(r.client).add(r.f);
+    }
+    ctx.storage.getAlarm().then(a => { if (!a) ctx.storage.setAlarm(Date.now() + 86400000); });
+  }
+
+  async alarm() {
+    const n = Date.now();
+    this.sql.exec('DELETE FROM inbox WHERE ts < ?', n - INBOX_TTL);
+    this.sql.exec('DELETE FROM ret WHERE ts < ?', n - RET_TTL);
+    this.ctx.storage.setAlarm(n + 86400000);
+  }
+
+  async fetch(req) {
+    const u = new URL(req.url);
+    if (u.pathname === '/pub' && req.method === 'POST') {
+      let d; try { d = JSON.parse(await req.text()); } catch (e) { return new Response('bad json', { status: 400, headers: CORS }); }
+      if (!this.okPub(d)) return new Response('bad', { status: 400, headers: CORS });
+      this.publish(d.x, d.p == null ? '' : String(d.p), d.q ? 1 : 0, d.r ? 1 : 0);
+      return new Response('{"ok":1}', { headers: { ...CORS, 'content-type': 'application/json' } });
+    }
+    if (u.pathname === '/ws') {
+      if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket chahiye', { status: 426, headers: CORS });
+      const pair = new WebSocketPair(), cl = pair[0], sv = pair[1];
+      sv.accept();
+      const id = (u.searchParams.get('id') || '').slice(0, 80) || ('anon_' + Math.random().toString(36).slice(2));
+      const meta = { id, ws: sv, ok: false, more: false };
+      sv.addEventListener('message', e => { try { this.onMsg(meta, e.data); } catch (err) {} });
+      sv.addEventListener('close', () => this.drop(meta));
+      sv.addEventListener('error', () => this.drop(meta));
+      return new Response(null, { status: 101, webSocket: cl });
+    }
+    return new Response('not found', { status: 404, headers: CORS });
+  }
+
+  okPub(d) {
+    return d && typeof d.x === 'string' && d.x.length > 0 && d.x.length <= MAX_TOPIC && d.x.indexOf('dostchat-v1/') === 0
+      && (d.p == null || String(d.p).length <= MAX_PAYLOAD);
+  }
+
+  drop(meta) { if (this.socks.get(meta.id) === meta) this.socks.delete(meta.id); }
+  send(meta, o) { try { meta.ws.send(JSON.stringify(o)); } catch (e) {} }
+
+  onMsg(meta, raw) {
+    if (typeof raw !== 'string' || raw.length > MAX_PAYLOAD + 2000) return;
+    const d = JSON.parse(raw);
+    if (d.t === 'ping') return this.send(meta, { t: 'pong' });
+    if (d.t === 'hello') {
+      const old = this.socks.get(meta.id);
+      if (old && old !== meta) { try { old.ws.close(1000, 'takeover'); } catch (e) {} }
+      this.socks.set(meta.id, meta); meta.ok = true;
+      this.send(meta, { t: 'ok', now: Date.now() });
+      this.flushInbox(meta);
+      return;
+    }
+    if (!meta.ok) return;
+    if (d.t === 'sub' && Array.isArray(d.f)) {
+      let set = this.subs.get(meta.id); if (!set) { set = new Set(); this.subs.set(meta.id, set); }
+      const since = +d.s || 0;
+      d.f.slice(0, MAX_FILTERS).forEach(f => {
+        if (typeof f !== 'string' || !f || f.length > MAX_TOPIC) return;
+        if (!set.has(f)) { set.add(f); this.sql.exec('INSERT OR IGNORE INTO subs(client, f) VALUES(?, ?)', meta.id, f); }
+        this.sendRetained(meta, f, since);
+      });
+      return;
+    }
+    if (d.t === 'p') {
+      if (!this.okPub(d)) return;
+      this.publish(d.x, d.p == null ? '' : String(d.p), d.q ? 1 : 0, d.r ? 1 : 0);
+      if (d.k) this.send(meta, { t: 'a', k: d.k });
+      return;
+    }
+    if (d.t === 'ak') {
+      this.sql.exec('DELETE FROM inbox WHERE client = ? AND seq <= ?', meta.id, +d.s || 0);
+      if (meta.more) { meta.more = false; this.flushInbox(meta); }
+    }
+  }
+
+  sendRetained(meta, f, since) {
+    const pre = f.split(/[+#]/)[0];
+    const rows = this.sql.exec('SELECT topic, p, ts FROM ret WHERE substr(topic, 1, ?) = ? AND ts > ?', pre.length, pre, since).toArray();
+    for (const r of rows) if (match(f, r.topic)) this.send(meta, { t: 'm', k: r.topic, p: r.p, r: 1, ts: r.ts });
+  }
+
+  flushInbox(meta) {
+    this.sql.exec('DELETE FROM inbox WHERE ts < ?', Date.now() - INBOX_TTL);
+    const rows = this.sql.exec('SELECT seq, topic, p FROM inbox WHERE client = ? ORDER BY seq LIMIT ?', meta.id, BATCH).toArray();
+    for (const r of rows) this.send(meta, { t: 'm', k: r.topic, p: r.p, s: r.seq });
+    meta.more = rows.length === BATCH;
+  }
+
+  publish(topic, p, q, r) {
+    const now = Date.now();
+    if (r) {
+      if (p === '') this.sql.exec('DELETE FROM ret WHERE topic = ?', topic);
+      else this.sql.exec('INSERT OR REPLACE INTO ret(topic, p, ts) VALUES(?, ?, ?)', topic, p, now);
+    }
+    if (r && p === '') return;   /* retained saaf karne ka ishara kisi ko bhejna nahi */
+    const live = JSON.stringify({ t: 'm', k: topic, p, ts: now });
+    for (const [cid, fs] of this.subs) {
+      let hit = false;
+      for (const f of fs) { if (match(f, topic)) { hit = true; break; } }
+      if (!hit) continue;
+      const m = this.socks.get(cid);
+      if (m && m.ok) { try { m.ws.send(live); } catch (e) {} }
+      else if (q && !r) {
+        this.sql.exec('INSERT INTO inbox(client, topic, p, ts) VALUES(?, ?, ?, ?)', cid, topic, p, now);
+        if (++this.inN % 100 === 0) this.sql.exec('DELETE FROM inbox WHERE client = ? AND seq NOT IN (SELECT seq FROM inbox WHERE client = ? ORDER BY seq DESC LIMIT ?)', cid, cid, INBOX_CAP);
+      }
+    }
+  }
+}

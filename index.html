@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Mail</title>
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#f6f8fc">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -554,6 +554,20 @@ header .av{width:34px;height:34px;margin:0 3px 0 0;font-size:16px}
 /* 3) full screen photo par save button */
 #iv #ivs{position:absolute;right:14px;top:max(14px,env(safe-area-inset-top));width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.2);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;z-index:2}
 #iv #ivs:active{background:rgba(255,255,255,.4)}
+
+/* ===== iPhone fix: frame/screen jump, keyboard shift, auto-zoom ===== */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html,body{height:100%;height:-webkit-fill-available;height:100dvh}
+body{position:fixed;left:0;right:0;top:var(--vt,0px);bottom:auto;width:100%;height:var(--vh,100dvh);min-height:0}
+#mail,#setp{top:var(--vt,0px)!important;bottom:auto!important;height:var(--vh,100dvh)!important}
+input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),textarea,select{font-size:16px!important}
+.pill textarea{font-size:16px!important}
+#emp{max-height:58dvh}
+.fx-wrap,.stk-wrap{height:min(222px,calc(58dvh - 52px))!important}
+.pk-grid{height:min(172px,calc(58dvh - 96px))!important}
+#join{max-height:94dvh}
+.thg{max-height:62dvh}
+#msgs{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 </style>
 <style id="fun-pack">
 /* ===== FUN PACK ===== */
@@ -1569,7 +1583,9 @@ function delMsg(id){
 
 /* ---------- connection: 2 broker saath (ek band ho to doosra chalta rahe) + offline outbox ---------- */
 var BROKERS=['wss://broker.hivemq.com:8884/mqtt','wss://broker.emqx.io:8084/mqtt'];
+var _cidMemo=null;
 function pickClientId(){
+  if(_cidMemo)return _cidMemo;
   /* ek hi device par 2 tab/PWA ho to same clientId se broker ek ko kick karta rehta hai (reconnecting loop) */
   var inst=Math.random().toString(36).slice(2,6), id='dc_'+cid;
   try{
@@ -1577,11 +1593,88 @@ function pickClientId(){
     if(h[0]&&Date.now()-(+h[1]||0)<9000) id+='_'+inst;
   }catch(e){}
   if(id==='dc_'+cid){ var beat=function(){ ls('dc_live',inst+'|'+Date.now()); }; beat(); setInterval(beat,3000); }
-  return id;
+  _cidMemo=id; return id;
+}
+/* ---------- apna server (mail-hub): mqtt.js jaisa chhota client ----------
+   WebSocket se live + HTTP se foran bhejna (WebSocket na ho tab bhi) + offline dost ke messages server par save */
+var HUB_URL='wss://mail-hub.rehmantime201921.workers.dev';
+window.HUB_URL=window.HUB_URL||HUB_URL;
+function HubCon(base,id){
+  var self=this, ws=null, hs={}, subs={}, acks={}, kc=0, dead=false, hb=0, tOpen=0, akT=0, pongOk=true, maxS=0, lastTs=0, fails=0;
+  self.__hub=true; self.connected=false; self.reconnecting=false; self.reconnectTimer=null;
+  function emit(n,a,b,c){ (hs[n]||[]).forEach(function(f){ try{f(a,b,c)}catch(e){} }); }
+  self.on=function(n,f){ (hs[n]=hs[n]||[]).push(f); return self; };
+  function send(o){ try{ if(ws&&ws.readyState===1){ ws.send(JSON.stringify(o)); return true; } }catch(e){} return false; }
+  function viaHttp(x,p,q,r,cb){
+    var body=JSON.stringify({x:x,p:p,q:q,r:r,id:id});
+    try{ fetch(base.replace(/^ws/,'http')+'/pub',{method:'POST',body:body,keepalive:body.length<60000}).then(function(res){ if(cb)cb(res.ok?null:new Error('http '+res.status)); }).catch(function(e){ if(cb)cb(e||new Error('http')); }); }catch(e){ if(cb)cb(e); }
+  }
+  function settle(k,ok){ var a=acks[k]; if(!a)return; delete acks[k]; clearTimeout(a.t); if(ok){ if(a.cb)a.cb(null); } else viaHttp(a.x,a.p,a.q,a.r,a.cb); }
+  function ackSoon(){ clearTimeout(akT); akT=setTimeout(function(){ send({t:'ak',s:maxS}); },300); }
+  function later(){
+    if(dead)return;
+    if(!self.reconnecting){ self.reconnecting=true; emit('offline'); }
+    clearTimeout(self.reconnectTimer);
+    self.reconnectTimer=setTimeout(function(){ self.reconnectTimer=null; emit('reconnect'); open(); },Math.min(30000,2000*Math.pow(1.6,fails)));
+    fails++;
+  }
+  function down(w){
+    if(ws!==w)return; ws=null; clearInterval(hb); clearTimeout(tOpen); clearTimeout(akT);
+    var was=self.connected; self.connected=false;
+    try{ w.onopen=w.onmessage=w.onclose=w.onerror=null; w.close(); }catch(e){}
+    Object.keys(acks).forEach(function(k){ settle(k,false); });
+    if(dead)return; if(was)emit('close'); later();
+  }
+  function open(){
+    if(dead)return; clearTimeout(self.reconnectTimer); self.reconnectTimer=null;
+    var w; try{ w=new WebSocket(base+'/ws?id='+encodeURIComponent(id)); }catch(e){ later(); return; }
+    ws=w;
+    clearTimeout(tOpen); tOpen=setTimeout(function(){ if(ws===w&&!self.connected)down(w); },15000);
+    w.onopen=function(){ if(ws===w)send({t:'hello',id:id}); };
+    w.onmessage=function(ev){
+      if(ws!==w)return; var d; try{ d=JSON.parse(ev.data); }catch(e){ return; }
+      if(d.t==='m'){
+        if(d.ts&&d.ts>lastTs)lastTs=d.ts;
+        if(d.s&&d.s>maxS){ maxS=d.s; ackSoon(); }
+        emit('message',d.k,d.p,{retain:!!d.r});
+      }
+      else if(d.t==='a'){ settle(d.k,true); }
+      else if(d.t==='pong'){ pongOk=true; }
+      else if(d.t==='ok'){
+        clearTimeout(tOpen); self.connected=true; self.reconnecting=false; fails=0; pongOk=true;
+        clearInterval(hb); hb=setInterval(function(){ if(ws!==w){ clearInterval(hb); return; } pongOk=false; send({t:'ping'}); setTimeout(function(){ if(ws===w&&!pongOk)down(w); },6000); },15000);
+        var ks=Object.keys(subs); if(ks.length)send({t:'sub',f:ks,s:lastTs});   /* reconnect: sirf naye retained maango */
+        emit('connect');
+      }
+    };
+    w.onclose=function(){ down(w); }; w.onerror=function(){ down(w); };
+  }
+  self.stream={destroy:function(){ if(ws)down(ws); }, get socket(){ return ws; }};
+  self.reconnect=function(){ if(!dead&&self.reconnectTimer)open(); };
+  self.end=function(){ dead=true; clearTimeout(self.reconnectTimer); self.reconnectTimer=null; var w=ws; if(w)down(w); };
+  self.subscribe=function(t,o,cb){
+    var arr=(typeof t==='string')?[t]:Array.isArray(t)?t:Object.keys(t||{}), fresh=[];
+    arr.forEach(function(f){ if(f&&!subs[f]){ subs[f]=1; fresh.push(f); } });
+    if(fresh.length&&self.connected)send({t:'sub',f:fresh,s:0});   /* naya filter: poori retained history */
+    if(typeof o==='function')o(null); else if(cb)try{ cb(null); }catch(e){}
+    return self;
+  };
+  self.publish=function(topic,msg,opts,cb){
+    if(typeof opts==='function'){ cb=opts; opts=null; } opts=opts||{};
+    var p=(msg==null)?'':String(msg), q=opts.qos?1:0, r=opts.retain?1:0;
+    if(self.connected&&ws&&ws.readyState===1){
+      if(q){ var k=++kc; acks[k]={x:topic,p:p,q:q,r:r,cb:cb,t:setTimeout(function(){ settle(k,false); },6000)}; send({t:'p',k:k,x:topic,p:p,q:q,r:r}); }
+      else { send({t:'p',x:topic,p:p,q:0,r:r}); if(cb)cb(null); }
+      return self;
+    }
+    if(q||r)viaHttp(topic,p,q,r,cb); else if(cb)cb(new Error('offline'));   /* WebSocket abhi nahi: HTTP se foran */
+    return self;
+  };
+  setTimeout(open,0);
 }
 function MultiMqtt(id){
-  var self=this, cons=[], hs={}, outbox=[], rtcSeen={};
-  function emit(n,a,b,c){ (hs[n]||[]).forEach(function(f){ try{f(a,b,c)}catch(e){} }); }
+  var self=this, cons=[], hs={}, outbox=[], rtcSeen={}, dead=false;
+  function emit(n,a,b,c){ if(dead)return; (hs[n]||[]).forEach(function(f){ try{f(a,b,c)}catch(e){} }); }
   function any(){ return cons.some(function(c){return c.connected}); }
   function flush(){
     var q=outbox; outbox=[];
@@ -1594,16 +1687,23 @@ function MultiMqtt(id){
   self.publish=function(topic,msg,opts,cb,ack){
     var sent=false, acked=false, only=(opts&&opts.via!==undefined)?(opts.via%cons.length):-1;
     if(only>=0&&!cons[only].connected)only=-1;
-    cons.forEach(function(c,ci){ if(only>=0&&ci!==only)return; if(c.connected){ sent=true; try{ c.publish(topic,msg,opts,ack?function(err){ if(!err&&!acked){ acked=true; try{ack();}catch(e){} } }:undefined); }catch(e){} } });
+    cons.forEach(function(c,ci){ if(only>=0&&ci!==only)return; if(c.connected||c.__hub){ if(c.connected)sent=true; try{ c.publish(topic,msg,opts,ack?function(err){ if(!err&&!acked){ acked=true; try{ack();}catch(e){} } }:undefined); }catch(e){} } });
     if(!sent&&opts&&opts.qos===1){ outbox.push({t:topic,m:msg,o:opts}); if(outbox.length>300)outbox.shift(); }
     if(cb)try{cb()}catch(e){}
     return self;
   };
   self.subscribe=function(t,o,cb){ cons.forEach(function(c){ if(c.connected){ try{ c.subscribe(t,o); }catch(e){} } }); return self; };
-  self.reconnect=function(){ cons.forEach(function(c){ if(!c.connected){ try{ c.reconnect(); }catch(e){} } }); };
+  /* nudge: sirf tab jab mqtt.js agla try karne ka intezar kar raha ho -> intezar chhota karo (kabhi dusra socket upar na banao) */
+  self.nudge=function(){ if(dead)return; cons.forEach(function(c){ if(!c.connected&&c.reconnectTimer){ try{ c.reconnect(); }catch(e){} } }); };
+  self.reconnect=self.nudge;
+  /* unstick: koi try 20s se atka ho (socket khulta hi nahi) to wohi socket tod do, mqtt.js khud naya try karega */
+  self.unstick=function(){ if(dead)return; cons.forEach(function(c){ if(!c.connected&&!c.reconnectTimer){ try{ c.stream.destroy(); }catch(e){} } }); };
+  /* probe: connected dikh raha hai magar shayad mara hua socket (background se wapas) -> chhota test, jawab na aaye to hi tod do */
+  self.probe=function(){ if(dead)return; cons.forEach(function(c){ if(!c.connected)return; var ok=false; try{ c.publish('dostchat-v1/_p/'+id,String(Date.now()),{qos:1},function(){ ok=true; }); }catch(e){} setTimeout(function(){ if(!ok&&!dead&&c.connected){ try{ c.stream.destroy(); }catch(e){} } },3500); }); };
+  /* close: purana connection poora band (naya chat kholne par 2 connection ek hi id se na ladein) */
+  self.close=function(){ dead=true; cons.forEach(function(c){ try{ c.end(true); }catch(e){} }); };
   self.stream={destroy:function(){ cons.forEach(function(c){ try{ c.stream.destroy(); }catch(e){ try{ c.reconnect(); }catch(_){} } }); }};
-  BROKERS.forEach(function(url){
-    var c=mqtt.connect(url,{reconnectPeriod:1000,connectTimeout:6000,keepalive:8,resubscribe:true,clean:false,clientId:id});
+  function wire(c){
     cons.push(c);
     c.on('connect',function(){ emit('connect'); flush(); });
     c.on('reconnect',function(){ if(!any())emit('reconnect'); });
@@ -1618,7 +1718,9 @@ function MultiMqtt(id){
       }
       emit('message',tp,pl,pk);
     });
-  });
+  }
+  BROKERS.forEach(function(url){ wire(mqtt.connect(url,{reconnectPeriod:2000,connectTimeout:15000,keepalive:20,resubscribe:true,clean:false,clientId:id})); });
+  if(window.HUB_URL){ try{ wire(new HubCon(window.HUB_URL,id)); }catch(e){} }
 }
 var lastAck=0;
 function resendAcks(){
@@ -1641,7 +1743,7 @@ function flushPend(){
   if(!client||!client.connected||!pendQ.length)return;
   pendQ.slice().forEach(function(o){ if(all[o.id]&&all[o.id].deleted){ pendAck(o.id); return; } window._sendOwn(o.raw,o.id); });
 }
-setInterval(flushPend,6000);
+setInterval(flushPend,3000);
 function send(){
   var text=$('in').value.trim(); if(!text||!client)return;
   if(editing){
@@ -1670,6 +1772,8 @@ function start(){
   base='dostchat-v1/'+room; pendLoad();
   loadHist(function(){ render(false); });
   setTimeout(ntfyFirstRun,2500); setTimeout(pushRegister,3000);
+  try{ if(client&&client.close)client.close(); }catch(e){}
+  var _dn=0;
   client=new MultiMqtt(pickClientId());
   client.on('connect',function(){ inSub(); bgSub(); flushPend(); });
   var _pub0=client.publish;
@@ -1688,9 +1792,10 @@ function start(){
     } }catch(e){}
     return _pub0.apply(client,arguments);
   };
-  client.on('connect',function(){ conn='online'; setStatus(); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/game',{qos:0}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe(base+'/seen',{qos:1}); client.subscribe([base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); try{ if(!document.hidden&&!mailOpen())seenAll(); }catch(e){} });
-  client.on('reconnect',function(){ conn='reconnecting…'; setStatus(); });
-  client.on('offline',function(){ conn='offline'; setStatus(); });
+  client.on('connect',function(){ clearTimeout(_dn); _dn=0; conn='online'; setStatus(); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/game',{qos:0}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe(base+'/seen',{qos:1}); client.subscribe([base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); try{ if(!document.hidden&&!mailOpen())seenAll(); }catch(e){} });
+  function _goDown(){ if(_dn)return; _dn=setTimeout(function(){ _dn=0; if(client&&!client.connected){ conn='connecting…'; setStatus(); } },8000); }
+  client.on('reconnect',_goDown);
+  client.on('offline',_goDown);
   client.on('error',function(){});
   client.on('message',function(topic,payload,pk){
     if(topic.indexOf(base+'/')!==0){ bgMsg(topic,payload); return; }
@@ -2296,31 +2401,29 @@ window.addEventListener('focus',function(){ if(document.visibilityState==='visib
 window.addEventListener('pageshow',function(){ if(document.visibilityState==='visible')coverOff(); });
 document.addEventListener('visibilitychange',function(){ if(document.hidden){ if(picking())return; coverOn();hideChat();lockNow();} else { coverOff(); if(!mailOpen())seenAll(); } });
 window.addEventListener('pagehide',function(){ if(picking())return; coverOn();hideChat();lockNow();});
-/* ---------- connection kabhi na tootay (auto reconnect) ---------- */
+/* ---------- connection kabhi na tootay (auto reconnect, soft) ---------- */
 var hiddenAt=0;
-function dropSock(){ try{ client.stream.destroy(); }catch(e){ try{ client.reconnect(); }catch(_){} } }
-function kickConn(force){
+function kickConn(){
   if(!client)return;
-  try{
-    if(client.connected){ if(force)dropSock(); else presPing(); }
-    else if(!client.reconnecting){ client.reconnect(); }
-  }catch(e){}
+  try{ if(client.connected)presPing(); else client.nudge(); }catch(e){}
 }
 document.addEventListener('visibilitychange',function(){
-  if(document.hidden){ hiddenAt=Date.now(); }
-  else { kickConn(Date.now()-hiddenAt>15000); wakeAsk(); }
+  if(document.hidden){ hiddenAt=Date.now(); return; }
+  var away=Date.now()-hiddenAt;
+  try{ if(client){ if(client.connected){ if(away>8000)client.probe(); presPing(); } else client.nudge(); } }catch(e){}
+  wakeAsk();
 });
-window.addEventListener('online',function(){ kickConn(true); });
-window.addEventListener('focus',function(){ if(client&&!client.connected)kickConn(false); });
-setInterval(function(){ if(client&&!client.connected&&!document.hidden)kickConn(false); },8000);
-/* weak wifi watchdog: 5 sec se zyada reconnecting rahe to socket zabardasti tod kar naya bana do (half-open socket atak jata hai) */
+window.addEventListener('online',function(){ try{ if(client){ client.nudge(); setTimeout(function(){ try{ if(client.connected)client.probe(); }catch(e){} },400); } }catch(e){} });
+window.addEventListener('focus',function(){ try{ if(client&&!client.connected)client.nudge(); }catch(e){} });
+setInterval(function(){ try{ if(client&&!client.connected&&!document.hidden)client.nudge(); }catch(e){} },4000);
+/* watchdog: 20s se zyada koi try atka rahe to hi socket tod do (pehle har 5s tod deta tha -> kabhi connect hi nahi hota tha) */
 var downSince=0;
 setInterval(function(){
   if(!client)return;
   if(client.connected){ downSince=0; return; }
   if(!downSince){ downSince=Date.now(); return; }
-  if(Date.now()-downSince>5000){ downSince=Date.now(); try{ client.stream.destroy(); }catch(e){} try{ client.reconnect(); }catch(e){} }
-},2000);
+  if(Date.now()-downSince>20000){ downSince=Date.now(); try{ client.unstick(); }catch(e){} }
+},3000);
 
 /* ---------- screen on rakho (optional) ---------- */
 var wl=null;
@@ -3450,18 +3553,30 @@ function compressVideo(vid,u){
 /* ---------- hide video call (password 786) ---------- */
 function applyVHide(){ var h=ls('dc_vhide')==='1'?'none':''; $('vcall').style.display=h; $('acall').style.display=h; }
 
-/* ---------- keyboard overlap fix ---------- */
+/* ---------- keyboard overlap fix (iPhone + Android) ---------- */
 (function(){
-  var vv=window.visualViewport;
-  function fix(){
-    if(!vv)return;
-    document.body.style.height=vv.height+'px';
-    window.scrollTo(0,0);
-    var box=$('msgs'); if(box)box.scrollTop=box.scrollHeight;
+  var vv=window.visualViewport, root=document.documentElement, raf=0;
+  function isField(el){ return el&&/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)||(el&&el.isContentEditable); }
+  function apply(){
+    raf=0;
+    var h=vv?vv.height:window.innerHeight, t=vv?vv.offsetTop:0;
+    root.style.setProperty('--vh',Math.round(h)+'px');
+    root.style.setProperty('--vt',Math.max(0,Math.round(t))+'px');
+    /* iOS keyboard ke waqt page ko andar scroll hone se roko */
+    if(window.pageYOffset||document.documentElement.scrollTop||document.body.scrollTop){ window.scrollTo(0,0); }
   }
-  if(vv){ vv.addEventListener('resize',fix); vv.addEventListener('scroll',fix); }
-  $('in').addEventListener('focus',function(){ setTimeout(fix,250); setTimeout(fix,500); });
-  $('in').addEventListener('blur',function(){ document.body.style.height=''; });
+  function fix(){ if(!raf)raf=requestAnimationFrame(apply); }
+  function settle(){ fix(); [60,200,400,700].forEach(function(d){ setTimeout(function(){ fix(); if(!isField(document.activeElement)){ root.style.removeProperty('--vt'); window.scrollTo(0,0); } },d); }); }
+  if(vv){ vv.addEventListener('resize',function(){ fix(); var box=$('msgs'); if(box&&isField(document.activeElement)&&document.activeElement.id==='in')box.scrollTop=box.scrollHeight; }); vv.addEventListener('scroll',fix); }
+  window.addEventListener('resize',fix);
+  window.addEventListener('orientationchange',function(){ setTimeout(settle,150); });
+  window.addEventListener('scroll',function(){ if(window.pageYOffset)window.scrollTo(0,0); },{passive:true});
+  document.addEventListener('focusin',function(e){ if(isField(e.target)){ settle(); var box=$('msgs'); if(e.target.id==='in'&&box)setTimeout(function(){ box.scrollTop=box.scrollHeight; },320); } });
+  document.addEventListener('focusout',function(){ setTimeout(settle,50); });
+  /* background se wapas aane par (iOS PWA) frame dobara seedha karo */
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden)settle(); });
+  window.addEventListener('pageshow',settle);
+  apply();
 })();
 
 applyVHide();

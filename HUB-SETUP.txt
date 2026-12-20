@@ -1,0 +1,24 @@
+MAIL HUB - apna server (sirf ek baar setup)
+===========================================
+Ye hub public brokers ki jagah apna server hai: message foran HTTP se jata hai,
+dost offline ho to 3 din tak server par save rehta hai, wapas aate hi mil jata hai.
+Jab tak hub deploy nahi hota, app pehle ki tarah chalti rahti hai (kuch nahi bigarta).
+
+STEP 1 - Cloudflare token (sirf Cloudflare ke form mein, kisi ko dena nahi)
+  dash.cloudflare.com > My Profile > API Tokens > Create Token
+  > template "Edit Cloudflare Workers" > Continue to summary > Create Token > token copy karo.
+  Account ID: dash.cloudflare.com > Workers & Pages (right side "Account ID") copy karo.
+
+STEP 2 - GitHub secrets (repo Email-Pro-)
+  Settings > Secrets and variables > Actions > New repository secret
+    Name: CLOUDFLARE_API_TOKEN   Value: (step 1 ka token)
+    Name: CLOUDFLARE_ACCOUNT_ID  Value: (account id)
+
+STEP 3 - Is zip ke saare files repo mein upload karo (hub folder + .github/workflows bhi)
+  Actions tab > "Deploy Mail Hub (Cloudflare)" green hona chahiye.
+
+STEP 4 - Check
+  Browser mein kholo: https://mail-hub.rehmantime201921.workers.dev  -> "mail-hub ok" likha aana chahiye.
+  Agar aapke account ka workers.dev naam alag ho to index.html mein HUB_URL badal do.
+
+Bas. App ko dobara kholo. Ab "connecting…" bohat kam aayega aur message HTTP se foran jayega.
