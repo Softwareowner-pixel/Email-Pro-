@@ -46,6 +46,9 @@ public class MainActivity extends Activity {
     private String appHost;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingWebPermission;
+    // keepAlive: file chooser / permission / browser khulte waqt true (tab app band nahi hoti)
+    private boolean keepAlive = false;
+    private boolean leaving = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -58,10 +61,6 @@ public class MainActivity extends Activity {
         // App recent apps (pending apps) list mein bilkul nazar nahi aayegi.
         hideFromRecents();
 
-        ensureChannel();
-        askNotifPermissionFirstTime();
-        fetchFcmToken();
-
         web = new WebView(this);
         setContentView(web);
         setupWebView();
@@ -72,6 +71,16 @@ public class MainActivity extends Activity {
         } else {
             start(url);
         }
+
+        // Page ka load pehle shuru ho chuka, ye kaam uske baad (app jaldi khulti hai).
+        web.post(new Runnable() {
+            @Override
+            public void run() {
+                ensureChannel();
+                askNotifPermissionFirstTime();
+                fetchFcmToken();
+            }
+        });
     }
 
     // Recent apps list se app ko hamesha chhupata hai (manifest ke saath double safety,
@@ -92,7 +101,27 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        keepAlive = false;
+        leaving = false;
         hideFromRecents();
+    }
+
+    // User Home ya Recents dabaye to app poori band + recents list se gayab
+    // (kuch phones sirf manifest wali setting ko nahi maante).
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!keepAlive) {
+            leaving = true;
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (leaving && !keepAlive && !isFinishing() && !isChangingConfigurations()) {
+            finishAndRemoveTask();
+        }
     }
 
     private String savedUrl() {
@@ -205,6 +234,7 @@ public class MainActivity extends Activity {
                     return false;
                 }
                 try {
+                    keepAlive = true;
                     startActivity(new Intent(Intent.ACTION_VIEW, u));
                 } catch (Exception ignored) {
                 }
@@ -237,6 +267,7 @@ public class MainActivity extends Activity {
                 }
                 fileCallback = callback;
                 try {
+                    keepAlive = true;
                     startActivityForResult(params.createIntent(), REQ_FILE);
                 } catch (Exception e) {
                     fileCallback = null;
@@ -309,6 +340,7 @@ public class MainActivity extends Activity {
     private void askNotifPermissionFirstTime() {
         if (Build.VERSION.SDK_INT >= 33 && !hasPerm(POST_NOTIF)
                 && !getSharedPreferences("cfg", MODE_PRIVATE).getBoolean("notif_asked", false)) {
+            keepAlive = true;
             requestPermissions(new String[]{POST_NOTIF}, REQ_NOTIF);
         }
     }
@@ -317,6 +349,7 @@ public class MainActivity extends Activity {
         try {
             Intent i = new Intent("android.settings.APP_NOTIFICATION_SETTINGS");
             i.putExtra("android.provider.extra.APP_PACKAGE", getPackageName());
+            keepAlive = true;
             startActivity(i);
             Toast.makeText(this, "Notifications ko Allow karo", Toast.LENGTH_LONG).show();
         } catch (Exception ignored) {
@@ -376,6 +409,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     if ("default".equals(st)) {
+                        keepAlive = true;
                         requestPermissions(new String[]{POST_NOTIF}, REQ_NOTIF);
                     } else if ("denied".equals(st)) {
                         openNotifSettings();
@@ -473,6 +507,7 @@ public class MainActivity extends Activity {
             pendingWebPermission.deny();
         }
         pendingWebPermission = request;
+        keepAlive = true;
         requestPermissions(needed.toArray(new String[0]), REQ_PERM);
     }
 
