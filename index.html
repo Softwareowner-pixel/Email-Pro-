@@ -1597,7 +1597,7 @@ function pickClientId(){
 }
 /* ---------- apna server (mail-hub): mqtt.js jaisa chhota client ----------
    WebSocket se live + HTTP se foran bhejna (WebSocket na ho tab bhi) + offline dost ke messages server par save */
-var HUB_URL='wss://mail-hub.rehmantime201921.workers.dev';
+var HUB_URL='wss://mail-hub.softwareowner.workers.dev';
 window.HUB_URL=window.HUB_URL||HUB_URL;
 function HubCon(base,id){
   var self=this, ws=null, hs={}, subs={}, acks={}, kc=0, dead=false, hb=0, tOpen=0, akT=0, pongOk=true, maxS=0, lastTs=0, fails=0;
