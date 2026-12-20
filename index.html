@@ -3953,14 +3953,24 @@ var lx=null,ly=0,lz=0, spikes=[], armed=false, flatT=0, lastPanic=0;
 function panic(){
   var n=Date.now(); if(n-lastPanic<2500)return; lastPanic=n;
   var alreadyMail=(typeof mailOpen==='function'&&mailOpen());
+  var told=false;
+  /* chat khuli thi to samne wale ko foran chhota sa message jaye */
   if(!alreadyMail){
+    try{
+      if(client&&base&&$('chat').style.display==='flex'){
+        var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:'🔒 App ko band kiya gaya',ts:Date.now()};
+        merge([msg]);
+        client.publish(base+'/msg',JSON.stringify(msg),{qos:1});
+        told=true;
+      }
+    }catch(e){}
     try{ hideChat(); }catch(e){}
     try{ lockNow(); }catch(e){}
   }
-  /* Android app mein: poori app band + recents (pending) se bhi gayab */
+  /* Android app mein: poori app band + recents (pending) se bhi gayab (message jane ka thoda waqt do) */
   try{
     if(window.AndroidNotify&&typeof window.AndroidNotify.closeApp==='function'){
-      setTimeout(function(){ try{ window.AndroidNotify.closeApp(); }catch(e){} },120);
+      setTimeout(function(){ try{ window.AndroidNotify.closeApp(); }catch(e){} },told?1200:120);
     }
   }catch(e){}
 }
