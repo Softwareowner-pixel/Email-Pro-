@@ -2,6 +2,7 @@ package com.mailpro.secure;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -54,6 +55,9 @@ public class MainActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE);
 
+        // App recent apps (pending apps) list mein bilkul nazar nahi aayegi.
+        hideFromRecents();
+
         ensureChannel();
         askNotifPermissionFirstTime();
         fetchFcmToken();
@@ -68,6 +72,27 @@ public class MainActivity extends Activity {
         } else {
             start(url);
         }
+    }
+
+    // Recent apps list se app ko hamesha chhupata hai (manifest ke saath double safety,
+    // kyunke kuch phones sirf manifest ko ignore kar dete hain).
+    private void hideFromRecents() {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            List<ActivityManager.AppTask> tasks = am.getAppTasks();
+            if (tasks != null) {
+                for (ActivityManager.AppTask t : tasks) {
+                    t.setExcludeFromRecents(true);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideFromRecents();
     }
 
     private String savedUrl() {
