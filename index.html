@@ -2277,7 +2277,6 @@ function stGroups(){
   function A(ic,t,sub,f,lbl,red){return {k:'a',ic:ic,t:t,s:sub,f:f,lbl:lbl,red:red};}
   var sec=[], idle=idleSecs();
   sec.push(A('📧','Abhi mail screen par jao','Chat chhup jayegi, sirf inbox nazar aaye gi',function(){closeSettings();lockNow();},'Mail'));
-  sec.push(A('🐍','Play game','Dost ko Tentacle Snake ka invite bhejo',function(){closeSettings();gameInvite();},'Play'));
   sec.push(A('🔑','Mail secret code badlo','Mail ke Search bar mein jo code likhte ho (Enter dabane par chat khulti hai)',mcChange,'Badlo'));
   sec.push(T('🔎','Search secret code','Minimize par chat emoji ban jaye, Search mein code likhne par wapas aaye',sqSet(),function(){ if(sqSet())askOldSq(function(){ls('dc_sq',null);maskApply(false);alert('Secret code hata diya');}); else setSq(); }));
   if(sqSet()){
@@ -2291,7 +2290,10 @@ function stGroups(){
   sec.push(T('🙈','Phone ulta rakho to chat chhup jaye','Phone screen neeche rakho to foran mail screen aa jayegi',downOn(),function(){ ls('dc_facedown',downOn()?null:'1'); }));
   sec.push(T('📵','Video / Voice call button chupao','Header se call ke icon hata do (password se wapas aate hain)',ls('dc_vhide')==='1',vhideToggle));
   return [
-    ['Privacy aur Security',sec],
+    ['🔒 Privacy',sec],
+    ['🎮 Games',[
+      A('🐍','Play game','Dost ko Tentacle Snake ka invite bhejo',function(){closeSettings();gameInvite();},'Play')
+    ]],
     ['Notifications',[
       T('🔔','Notification','App minimize ho to naye message par notification',notifOn(),function(){ if(notifOn())ls('dc_notif',null); else enableNotif(); }),
       T('📲','Band app par notification','App band hone par bhi push (ntfy)',ntfyOn(),function(){ ls('dc_ntfy',ntfyOn()?'0':'1'); if(ntfyOn())ntfyGuide(); }),
