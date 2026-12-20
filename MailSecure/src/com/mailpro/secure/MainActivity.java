@@ -111,8 +111,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (!keepAlive) {
+        if (!keepAlive && leaveClose()) {
             leaving = true;
+            // Dost ko "App ko band kiya gaya" message (JS option on ho to hi bhejti hai)
+            try {
+                web.evaluateJavascript("window.dcLeaveNotice&&window.dcLeaveNotice()", null);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -120,8 +125,21 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         if (leaving && !keepAlive && !isFinishing() && !isChangingConfigurations()) {
-            finishAndRemoveTask();
+            // Message jane ke liye thoda waqt, phir app band + recents se gayab
+            web.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (leaving && !keepAlive && !isFinishing()) {
+                        finishAndRemoveTask();
+                    }
+                }
+            }, 1200);
         }
+    }
+
+    // Settings: "Home / 3-line dabane par app band" on ya off (default on)
+    private boolean leaveClose() {
+        return getSharedPreferences("cfg", MODE_PRIVATE).getBoolean("leaveClose", true);
     }
 
     private String savedUrl() {
@@ -422,6 +440,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String fcmToken() {
             return getSharedPreferences("cfg", MODE_PRIVATE).getString("fcm", "");
+        }
+
+        @JavascriptInterface
+        public void setLeaveClose(boolean on) {
+            getSharedPreferences("cfg", MODE_PRIVATE).edit().putBoolean("leaveClose", on).apply();
         }
 
         // Phone hilane / ulta rakhne par: app poori band + recents (pending) list se gayab

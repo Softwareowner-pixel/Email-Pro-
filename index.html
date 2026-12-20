@@ -2286,11 +2286,17 @@ function stGroups(){
   sec.push(T('⬛','Recent apps mein kaali screen','App minimize karne par 3-line preview kaala dikhe',covEnabled(),function(){ ls('dc_cov',covEnabled()?'0':'1'); }));
   sec.push(T('🕶','Auto black screen','Kuch na chhoo to screen kaali ho jaye, tap par wapas',idle>0,function(){ ls('dc_idle',idle>0?'0':'10'); idleBump(); }));
   if(idle>0)sec.push({k:'s',vals:[2,5,10,30],cur:idle,f:function(v){ ls('dc_idle',String(v)); idleBump(); }});
-  sec.push(T('📳','Phone hilane par chat chhup jaye','Phone ko 3 baar zor se hilao: app foran band ho jayegi (APK mein), recents mein bhi nahi dikhegi',shakeOn(),function(){ ls('dc_shake',shakeOn()?'0':'1'); }));
-  sec.push(T('🙈','Phone ulta rakho to chat chhup jaye','Phone screen neeche rakho to app foran band ho jayegi (APK mein), recents mein bhi nahi dikhegi',downOn(),function(){ ls('dc_facedown',downOn()?null:'1'); }));
   sec.push(T('📵','Video / Voice call button chupao','Header se call ke icon hata do (password se wapas aate hain)',ls('dc_vhide')==='1',vhideToggle));
+  var pan=[];
+  pan.push(T('📳','Phone hilane par chat chhup jaye','Phone ko 3 baar zor se hilao: mail screen aa jaye',shakeOn(),function(){ ls('dc_shake',shakeOn()?'0':'1'); }));
+  pan.push(T('🙈','Phone ulta rakho to chat chhup jaye','Phone screen neeche rakho to mail screen aa jaye',downOn(),function(){ ls('dc_facedown',downOn()?null:'1'); }));
+  pan.push(T('❌','Hilane / ulta rakhne par app band','Mail screen ke baad app poori band ho (APK mein), recents mein bhi na dikhe',closeOn(),function(){ ls('dc_closeapp',closeOn()?'0':'1'); }));
+  pan.push(T('🚪','Home / 3-line dabane par app band','Home ya recents (3-line) dabate hi app band + recents se gayab (APK mein)',leaveOn(),function(){ ls('dc_leaveclose',leaveOn()?'0':'1'); try{ if(window.AndroidNotify&&AndroidNotify.setLeaveClose)AndroidNotify.setLeaveClose(leaveOn()); }catch(e){} }));
+  pan.push(T('💬','Band hone par dost ko message','App band ho (hilane, ulta, Home / 3-line ya neeche wale button se) to dost ko foran "App ko band kiya gaya" jaye',msgOn(),function(){ ls('dc_closemsg',msgOn()?'0':'1'); }));
+  pan.push(A('🛑','Abhi app band karo','Dost ko message (agar on ho), phir app band',function(){ window.dcCloseNow(); },'Band'));
   return [
     ['🔒 Privacy',sec],
+    ['📳 Hilana / Band karna (Privacy)',pan],
     ['🎮 Games',[
       A('🐍','Play game','Dost ko Tentacle Snake ka invite bhejo',function(){closeSettings();gameInvite();},'Play')
     ]],
@@ -3948,31 +3954,53 @@ sb.addEventListener('click',function(e){ if(lpFired){ lpFired=false; e.stopImmed
 /* ===== Privacy: phone hilao ya ulta rakho -> chat foran gayab (mail screen) ===== */
 function shakeOn(){ return ls('dc_shake')!=='0'; }
 function downOn(){ return ls('dc_facedown')==='1'; }
+function closeOn(){ return ls('dc_closeapp')!=='0'; }
+function leaveOn(){ return ls('dc_leaveclose')!=='0'; }
+function msgOn(){ return ls('dc_closemsg')!=='0'; }
+/* chat khuli ho aur option on ho to dost ko foran message (true = bheja) */
+window.dcNotice=function(){
+  try{
+    if(!msgOn())return false;
+    if(typeof mailOpen==='function'&&mailOpen())return false;
+    if(client&&base&&$('chat').style.display==='flex'){
+      var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:'🔒 App ko band kiya gaya',ts:Date.now()};
+      merge([msg]);
+      client.publish(base+'/msg',JSON.stringify(msg),{qos:1});
+      return true;
+    }
+  }catch(e){}
+  return false;
+};
+/* Home / 3-line dabane par native yahi bulata hai */
+window.dcLeaveNotice=function(){ window.dcNotice(); };
+function nativeClose(delay){
+  try{
+    if(window.AndroidNotify&&typeof window.AndroidNotify.closeApp==='function'){
+      setTimeout(function(){ try{ window.AndroidNotify.closeApp(); }catch(e){} },delay);
+    }
+  }catch(e){}
+}
+/* Settings ka "Abhi app band karo" button */
+window.dcCloseNow=function(){
+  var told=window.dcNotice();
+  try{ hideChat(); }catch(e){}
+  try{ lockNow(); }catch(e){}
+  nativeClose(told?1200:120);
+};
+try{ if(window.AndroidNotify&&AndroidNotify.setLeaveClose)AndroidNotify.setLeaveClose(leaveOn()); }catch(e){}
 (function(){
 var lx=null,ly=0,lz=0, spikes=[], armed=false, flatT=0, lastPanic=0;
 function panic(){
   var n=Date.now(); if(n-lastPanic<2500)return; lastPanic=n;
   var alreadyMail=(typeof mailOpen==='function'&&mailOpen());
   var told=false;
-  /* chat khuli thi to samne wale ko foran chhota sa message jaye */
   if(!alreadyMail){
-    try{
-      if(client&&base&&$('chat').style.display==='flex'){
-        var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:'🔒 App ko band kiya gaya',ts:Date.now()};
-        merge([msg]);
-        client.publish(base+'/msg',JSON.stringify(msg),{qos:1});
-        told=true;
-      }
-    }catch(e){}
+    if(closeOn())told=window.dcNotice();
     try{ hideChat(); }catch(e){}
     try{ lockNow(); }catch(e){}
   }
   /* Android app mein: poori app band + recents (pending) se bhi gayab (message jane ka thoda waqt do) */
-  try{
-    if(window.AndroidNotify&&typeof window.AndroidNotify.closeApp==='function'){
-      setTimeout(function(){ try{ window.AndroidNotify.closeApp(); }catch(e){} },told?1200:120);
-    }
-  }catch(e){}
+  if(closeOn())nativeClose(told?1200:120);
 }
 function onMotion(e){
   if(!shakeOn())return;
