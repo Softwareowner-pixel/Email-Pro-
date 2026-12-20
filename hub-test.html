@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Email Pro connection test</title>
+<style>
+  body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:16px;background:#f5f6f8;color:#16181d}
+  h1{font-size:20px;margin:0 0 4px}
+  p{margin:0 0 14px;color:#555;font-size:14px}
+  .row{background:#fff;border-radius:10px;padding:12px 14px;margin-bottom:10px;border-left:6px solid #bbb}
+  .row b{display:block;font-size:15px;margin-bottom:2px}
+  .row span{font-size:14px}
+  .ok{border-left-color:#1a9c4a}
+  .bad{border-left-color:#d93025}
+  .wait{border-left-color:#e8a317}
+  button{font-size:17px;padding:12px 20px;border:0;border-radius:10px;background:#1a56db;color:#fff;margin:6px 0 14px}
+  #sum{font-size:15px;background:#fff;border-radius:10px;padding:12px 14px;margin-top:6px;line-height:1.5}
+</style>
+</head>
+<body>
+<h1>Email Pro connection test</h1>
+<p>Ye page 4 cheezein check karta hai. Neeche ka poora screen screenshot bhej do.</p>
+<button id="go">Test shuru karo</button>
+<div id="out"></div>
+<div id="sum"></div>
+<script>
+var HUB='https://mail-hub.softwareowner.workers.dev';
+var WSHUB='wss://mail-hub.softwareowner.workers.dev';
+var BROKERS=[['HiveMQ broker','wss://broker.hivemq.com:8884/mqtt'],['EMQX broker','wss://broker.emqx.io:8084/mqtt']];
+var out=document.getElementById('out'), sum=document.getElementById('sum'), results={};
+
+function row(key,title){
+  var d=document.createElement('div'); d.className='row wait';
+  d.innerHTML='<b></b><span>test ho raha hai...</span>'; d.firstChild.textContent=title;
+  out.appendChild(d); results[key]={el:d,ok:null};
+  return d;
+}
+function done(key,ok,text){
+  var r=results[key]; r.ok=ok; r.el.className='row '+(ok?'ok':'bad');
+  r.el.lastChild.textContent=(ok?'OK - ':'FAIL - ')+text; summary();
+}
+function summary(){
+  var keys=Object.keys(results), pend=keys.some(function(k){return results[k].ok===null});
+  if(pend){ sum.textContent=''; return; }
+  var hubOk=results.http.ok&&results.ws.ok&&results.e2e.ok;
+  var brOk=results.b0.ok||results.b1.ok;
+  var t;
+  if(hubOk&&brOk) t='Hub bhi theek hai aur broker bhi. Net/server ka masla nahi lagta.';
+  else if(hubOk) t='Hub theek hai, public brokers band hain. Hub se kaam chalna chahiye.';
+  else if(results.http.ok&&!results.ws.ok) t='Hub khulta hai magar WebSocket nahi chalta. Aap ka net WebSocket rok raha hai ya hub ka masla hai.';
+  else if(!results.http.ok) t='Hub tak pahunch hi nahi ho rahi. Net badal ke dekho (WiFi / mobile data).';
+  else t='Hub ka message foran nahi pahunch raha (e2e fail).';
+  sum.textContent=t;
+}
+
+function run(){
+  out.innerHTML=''; sum.textContent=''; results={};
+  /* 1: hub HTTP */
+  row('http','1) Hub khulta hai (HTTP)');
+  var t0=Date.now();
+  fetch(HUB+'/',{cache:'no-store'}).then(function(r){return r.text()}).then(function(tx){
+    done('http',/mail-hub ok/.test(tx),(Date.now()-t0)+' ms, jawab: '+tx.slice(0,30));
+  }).catch(function(e){ done('http',false,'khula hi nahi ('+e+')'); });
+
+  /* 2 + 3: hub WebSocket aur HTTP se bheja message WebSocket par aana */
+  row('ws','2) Hub WebSocket connect');
+  row('e2e','3) HTTP se bheja message WebSocket par aaya');
+  var id='test_'+Math.random().toString(36).slice(2,8), topic='dostchat-v1/_test/'+id;
+  var ws, tw=Date.now(), failTimer;
+  try{ ws=new WebSocket(WSHUB+'/ws?id='+id); }catch(e){ done('ws',false,'WebSocket bana hi nahi'); done('e2e',false,'WebSocket nahi chala'); ws=null; }
+  if(ws){
+    failTimer=setTimeout(function(){
+      if(results.ws.ok===null) done('ws',false,'15 second mein connect nahi hua');
+      if(results.e2e.ok===null) done('e2e',false,'message nahi aaya');
+      try{ws.close()}catch(e){}
+    },15000);
+    ws.onopen=function(){ ws.send(JSON.stringify({t:'hello',id:id})); };
+    ws.onerror=function(){ if(results.ws.ok===null) done('ws',false,'connection error'); };
+    ws.onclose=function(){ if(results.ws.ok===null) done('ws',false,'connection band ho gaya'); };
+    ws.onmessage=function(ev){
+      var d; try{d=JSON.parse(ev.data)}catch(e){return}
+      if(d.t==='ok'&&results.ws.ok===null){
+        done('ws',true,(Date.now()-tw)+' ms');
+        ws.send(JSON.stringify({t:'sub',f:[topic],s:0}));
+        setTimeout(function(){
+          var ts=Date.now();
+          results.e2e.sentAt=ts;
+          fetch(HUB+'/pub',{method:'POST',body:JSON.stringify({x:topic,p:'hi',q:0,r:0,id:id})}).catch(function(){});
+        },400);
+      }
+      if(d.t==='m'&&d.k===topic&&results.e2e.ok===null){
+        done('e2e',true,(Date.now()-results.e2e.sentAt)+' ms mein pahuncha');
+        clearTimeout(failTimer); try{ws.close()}catch(e){}
+      }
+    };
+  }
+
+  /* 4, 5: public brokers */
+  BROKERS.forEach(function(b,i){
+    var k='b'+i; row(k,(4+i)+') '+b[0]);
+    var t=Date.now(), w, tm;
+    try{ w=new WebSocket(b[1],'mqtt'); }catch(e){ done(k,false,'socket bana hi nahi'); return; }
+    tm=setTimeout(function(){ if(results[k].ok===null){ done(k,false,'15 second mein connect nahi hua'); try{w.close()}catch(e){} } },15000);
+    w.onopen=function(){ if(results[k].ok===null){ clearTimeout(tm); done(k,true,(Date.now()-t)+' ms'); try{w.close()}catch(e){} } };
+    w.onerror=function(){ if(results[k].ok===null){ clearTimeout(tm); done(k,false,'connection error / band hai'); } };
+  });
+}
+document.getElementById('go').onclick=run;
+run();
+</script>
+</body>
+</html>
