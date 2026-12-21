@@ -4,6 +4,7 @@ var G=null, bar=null, no={};
 var rr=0, live=null, LN={ttt:'Tic Tac Toe',dots:'Dots & Boxes',ludo:'Ludo',xo:'X O Pro',fw:'Fire & Water',c4:'Connect 4',pong:'Ping Pong',tap:'Tap Race',iq:'IQ Dangal',lafz:'Lafz Dangal',ekline:'Ek Line Dangal'};
 function out(o){ if(client&&client.connected){ o.cid=cid; o.name=myName;
   var op={qos:0};
+  if(client.buffered&&client.buffered()>40000)return;   /* socket bhar gaya: game data chhod do, chat ko jagah do */
   if(o.k==='s'){ if(client.buffered&&client.buffered()>12000)return;   /* net peeche hai: purani state chhod do, sirf nayi bhejo */
     if(o.d&&o.d.L)op.via=++rr; }   /* slow mode: dono brokers ko nahi, baari baari ek ko (aadha data) */
   client.publish(base+'/game',JSON.stringify(o),op); } }
@@ -19,7 +20,9 @@ function open(gid,host,g,solo){
   f.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;border:0;z-index:9000;background:#0c0b2e';
   document.body.appendChild(f); G={gid:gid,host:host,f:f,joined:!host,timer:null,g:g,solo:!!solo}; f.focus(); if(!solo)out({k:'live',gid:gid,g:g});
 }
-window.gameClose=function(){ noBar(); if(!G)return; var e={k:'end',gid:G.gid}; if(!G.solo){ out(e); setTimeout(function(){ out(e); },700); } clearInterval(G.timer); G.f.remove(); G=null; };
+window.gameClose=function(){ noBar(); if(!G)return; var e={k:'end',gid:G.gid}; if(!G.solo){ out(e); setTimeout(function(){ out(e); },700); } clearInterval(G.timer); G.f.remove(); G=null;
+  /* game ke baad: game ka data socket mein phans gaya ho to socket naya karo + pending message foran bhejo (chat atakti thi) */
+  setTimeout(function(){ try{ if(client){ if(client.buffered&&client.buffered()>1500)client.stream.destroy(); else if(client.connected)client.probe(); if(window._flightReset)window._flightReset(); } }catch(e){} },400); };
 window.gameSolo=function(g){ if(['iq','lafz','ekline'].indexOf(g)<0)return; gameClose(); open('solo'+Date.now().toString(36),true,g,true); };
 window.gameInvite=function(g){
   g=typeof g==='string'?g:'';
