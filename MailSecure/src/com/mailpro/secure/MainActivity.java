@@ -50,6 +50,24 @@ public class MainActivity extends Activity {
     private boolean keepAlive = false;
     private boolean leaving = false;
 
+    // Kuch phones par adjustResize kaam nahi karta: keyboard jitni jagah neeche chhor do
+    private void keepAboveKeyboard() {
+        final android.view.View content = findViewById(android.R.id.content);
+        content.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                android.graphics.Rect r = new android.graphics.Rect();
+                content.getWindowVisibleDisplayFrame(r);
+                int[] loc = new int[2];
+                content.getLocationOnScreen(loc);
+                int overlap = loc[1] + content.getHeight() - r.bottom;
+                int pad = overlap > 150 * getResources().getDisplayMetrics().density ? overlap : 0;
+                if (content.getPaddingBottom() != pad) content.setPadding(0, 0, 0, pad);
+            }
+        });
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -63,6 +81,7 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         setContentView(web);
+        keepAboveKeyboard();
         setupWebView();
 
         String url = savedUrl();

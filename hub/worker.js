@@ -12,6 +12,7 @@ export default {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     if (u.pathname === '/') return new Response('mail-hub ok', { headers: CORS });
+    if (u.pathname === '/speed') return new Response(crypto.getRandomValues(new Uint8Array(60000)), { headers: { ...CORS, 'content-type': 'application/octet-stream', 'cache-control': 'no-store' } });
     const stub = env.HUB.get(env.HUB.idFromName('main'));
     return stub.fetch(req);
   }
@@ -143,11 +144,14 @@ export class Hub {
       for (const f of fs) { if (match(f, topic)) { hit = true; break; } }
       if (!hit) continue;
       const m = this.socks.get(cid);
-      if (m && m.ok) { try { m.ws.send(live); } catch (e) {} }
-      else if (q && !r) {
-        this.sql.exec('INSERT INTO inbox(client, topic, p, ts) VALUES(?, ?, ?, ?)', cid, topic, p, now);
+      /* message/media pehle save, phir bhejo: dost ka net aadha mara ho to bhi gum na ho (ack aane par delete) */
+      const keep = q && !r && /\/(msg|vc)$/.test(topic);
+      let seq = 0;
+      if (q && !r && (keep || !(m && m.ok))) {
+        seq = this.sql.exec('INSERT INTO inbox(client, topic, p, ts) VALUES(?, ?, ?, ?) RETURNING seq', cid, topic, p, now).one().seq;
         if (++this.inN % 100 === 0) this.sql.exec('DELETE FROM inbox WHERE client = ? AND seq NOT IN (SELECT seq FROM inbox WHERE client = ? ORDER BY seq DESC LIMIT ?)', cid, cid, INBOX_CAP);
       }
+      if (m && m.ok && !(keep && m.more)) { try { m.ws.send(keep ? JSON.stringify({ t: 'm', k: topic, p, ts: now, s: seq }) : live); } catch (e) {} }
     }
   }
 }

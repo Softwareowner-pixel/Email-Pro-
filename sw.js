@@ -1,14 +1,16 @@
 /* Mail - auto update service worker (network-first) */
-var CACHE='mail-v57';
-var FILES=['./','index.html','vault.js','game.js','extra.js','game.html','games.html','xo.html','fw.html','vs.html','iq.html','lafz.html','ekline.html','manifest.json','icon-192.png'];
+var CACHE='mail-v59';
+var CORE=['./','index.html','vault.js','game.js','extra.js','manifest.json','icon-192.png'];
+var MORE=['game.html','games.html','xo.html','fw.html','vs.html','iq.html','lafz.html','ekline.html'];
 
 self.addEventListener('install',function(e){
   self.skipWaiting();
-  /* taza file lo (browser ki purani copy nahi) */
+  /* sirf zaroori files download; games pehli baar kholne par. Net fail ho to purani copy rakh lo */
   e.waitUntil(caches.open(CACHE).then(function(c){
-    return Promise.all(FILES.map(function(f){
-      return fetch(new Request(f,{cache:'reload'})).then(function(res){ if(res&&res.ok)return c.put(f,res); }).catch(function(){});
-    }));
+    function old(f){ return caches.match(f).then(function(m){ if(m)return c.put(f,m); }); }
+    return Promise.all(CORE.map(function(f){
+      return fetch(new Request(f,{cache:'no-cache'})).then(function(res){ if(res&&res.ok)return c.put(f,res); return old(f); }).catch(function(){ return old(f); });
+    }).concat(MORE.map(old)).concat([old('https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js')]));
   }));
 });
 
@@ -19,25 +21,26 @@ self.addEventListener('activate',function(e){
   );
 });
 
-/* Pehle NAYA file lo (net se); net na ho ya 3 second se zyada slow ho to cache se kholo.
-   Is se GitHub par naya index.html daalte hi app agli baar khulte hi update ho jati hai.
-   mqtt library cache se (wo kabhi badalti nahi). */
+/* Pehle CACHE se foran kholo (net ka intezar nahi), phir 8 second baad chupke se naya version check karo.
+   Naya index.html GitHub par daalne ke baad wo app agli se agli baar kholne par dikhega. */
 self.addEventListener('fetch',function(e){
   var r=e.request, u=r.url;
-  if(r.method!=='GET')return;
+  if(r.method!=='GET'||u.indexOf('nettest=')>-1)return;
   var own=u.indexOf(self.location.origin)===0, cdn=u.indexOf('https://cdn.jsdelivr.net/npm/mqtt@')===0;
   if(!own&&!cdn)return;
-  e.respondWith(caches.open(CACHE).then(function(c){
-    var net=fetch(r,own?{cache:'no-store'}:undefined).then(function(res){ if(res&&(res.ok||res.type==='opaque'))c.put(r,res.clone()); return res; });
-    if(cdn)return c.match(r).then(function(m){ return m||net; });
-    var late=new Promise(function(ok){ setTimeout(function(){ ok(null); },3000); });
-    return Promise.race([net.catch(function(){ return null; }),late]).then(function(res){
-      if(res)return res;
-      return c.match(r).then(function(m){
-        return m||net.catch(function(){ return c.match('index.html'); });
-      });
+  var key=own?u.split('?')[0]:u;
+  var job=caches.open(CACHE).then(function(c){
+    return c.match(key).then(function(m){
+      function get(){ return fetch(r,own?{cache:'no-cache'}:undefined).then(function(res){
+        if(res&&(res.ok||res.type==='opaque'))return c.put(key,res.clone()).then(function(){ return res; });
+        return res; }); }
+      if(!m)return {res:get()};
+      var later=cdn?null:new Promise(function(ok){ setTimeout(ok,8000); }).then(get).catch(function(){});
+      return {res:m,later:later};
     });
-  }));
+  });
+  e.respondWith(job.then(function(x){ return x.res; }));
+  e.waitUntil(job.then(function(x){ return x.later; }).catch(function(){}));
 });
 
 /* ---------- BAND APP PAR PUSH (Cloudflare Worker se aata hai) ---------- */
