@@ -1686,9 +1686,12 @@ function HubCon(base,id){
   self.on=function(n,f){ (hs[n]=hs[n]||[]).push(f); return self; };
   function send(o){ try{ if(ws&&ws.readyState===1){ ws.send(JSON.stringify(o)); return true; } }catch(e){} return false; }
   function viaHttp(x,p,q,r,cb){
-    var body=JSON.stringify({x:x,p:p,q:q,r:r,id:id});
-    try{ fetch(base.replace(/^ws/,'http')+'/pub',{method:'POST',body:body,keepalive:body.length<60000}).then(function(res){ if(cb)cb(res.ok?null:new Error('http '+res.status)); }).catch(function(e){ if(cb)cb(e||new Error('http')); }); }catch(e){ if(cb)cb(e); }
+    var body=JSON.stringify({x:x,p:p,q:q,r:r,id:id}), fin=false, ac=window.AbortController?new AbortController():null;
+    var end=function(err){ if(fin)return; fin=true; clearTimeout(tm); if(cb)cb(err); };
+    var tm=setTimeout(function(){ try{ if(ac)ac.abort(); }catch(e){} end(new Error('timeout')); },body.length>60000?30000:3000);   /* atki hui request 8s mein khatam: warna retry kabhi shuru hi nahi hota tha */
+    try{ var o={method:'POST',body:body,keepalive:body.length<60000}; if(ac)o.signal=ac.signal; fetch(base.replace(/^ws/,'http')+'/pub',o).then(function(res){ end(res.ok?null:new Error('http '+res.status)); }).catch(function(e){ end(e||new Error('http')); }); }catch(e){ end(e); }
   }
+  self.http=function(topic,msg,opts,cb){ opts=opts||{}; viaHttp(topic,(msg==null)?'':String(msg),opts.qos?1:0,opts.retain?1:0,cb); };
   function settle(k,ok){ var a=acks[k]; if(!a)return; delete acks[k]; clearTimeout(a.t); if(ok){ if(a.cb)a.cb(null); } else viaHttp(a.x,a.p,a.q,a.r,a.cb); }
   function ackSoon(){ clearTimeout(akT); akT=setTimeout(function(){ send({t:'ak',s:maxS}); },300); }
   function later(){
@@ -1790,6 +1793,7 @@ function MultiMqtt(id){
     return self;
   };
   /* koi WebSocket connected nahi: apne hub ko HTTP se bhejo; mqtt brokers pehli baar apni queue mein rakh lein */
+  self.http=function(topic,msg,opts,cb){ cons.forEach(function(c){ if(c.__hub){ try{ c.http(topic,msg,opts,cb); }catch(e){} } }); };
   self.direct=function(topic,msg,opts,first,ack){ cons.forEach(function(c){ try{
     if(c.__hub)c.publish(topic,msg,opts,function(err){ if(!err&&ack)ack(); });
     else if(first)c.publish(topic,msg,opts);
@@ -1846,10 +1850,10 @@ function pendLoad(){ try{ pendQ=JSON.parse(ls(pendKey())||'[]')||[]; }catch(e){ 
 function qPend(raw,id){ if(pend[id])return; pendQ.push({id:id,raw:raw}); pend[id]=1; pendSave(); try{render(true);}catch(e){} }
 function pendAck(id){ if(!pend[id])return; delete pend[id]; pendQ=pendQ.filter(function(o){return o.id!==id}); pendSave(); try{render(true);}catch(e){} }
 function flushPend(){
-  if(!client||!client.connected||!pendQ.length)return;
+  if(!client||!window._sendOwn||!pendQ.length)return;
   pendQ.slice().forEach(function(o){ if(all[o.id]&&all[o.id].deleted){ pendAck(o.id); return; } window._sendOwn(o.raw,o.id); });
 }
-setInterval(flushPend,3000);
+setInterval(flushPend,500);
 function send(){
   var text=$('in').value.trim(); if(!text||!client)return;
   if(editing){
@@ -1891,17 +1895,19 @@ function start(){
       if(++b.c===b.n){ relayPush(b.raw); delete _big[id]; }
     });
   };
+  window._flightReset=function(){ _flight={}; setTimeout(flushPend,300); };
   window._sendOwn=function(raw,id){
     var n=Date.now(), f=_flight[id]||(_flight[id]={tries:0,next:0});
     if(n<f.next)return;   /* pehli copy abhi raaste mein hai: dobara bhej kar slow net ko jaam mat karo */
     var len=String(raw).length, first=!f.tries;
-    f.next=n+Math.min(120000,(30000+len)*Math.pow(1.5,f.tries)); f.tries++;
+    f.next=n+(len<6000?(f.tries<20?500:2000):Math.min(120000,(30000+len)*Math.pow(1.5,f.tries))); f.tries++;   /* chhota message: 3.5s, 4.7s, 6s... (pehle 30s+ intezar tha) */
     /* notification message ke server tak pahunchne ke BAAD; badi voice/video ke liye sab tukre pahunchne par */
-    var done=function(){ pendAck(id); var d; try{ d=JSON.parse(raw); }catch(e){ return; } if(!d.an&&!d.vn)relayPush(raw); };
+    var done=function(){ if(!pend[id])return; pendAck(id); var d; try{ d=JSON.parse(raw); }catch(e){ return; } if(!d.an&&!d.vn)relayPush(raw); };
     inPing();
     if(client.connected){
       if(len<6000&&!client.peerOnHub())_pub0.call(client,base+'/r/'+id,raw,{qos:1,retain:true});
       _pub0.call(client,base+'/msg',raw,{qos:1},null,done);
+      if(len<6000)client.http(base+'/msg',raw,{qos:1},function(err){ if(!err)done(); });   /* WebSocket mara hua ho to bhi HTTP se 0.5s mein pahunch jaye */
     } else {
       if(len<6000)client.direct(base+'/r/'+id,raw,{qos:1,retain:true},first);
       client.direct(base+'/msg',raw,{qos:1},first,done);
@@ -2547,7 +2553,7 @@ document.addEventListener('visibilitychange',function(){
   try{ if(client){ if(client.connected){ if(away>8000)client.probe(); presPing(); } else client.nudge(); } }catch(e){}
   wakeAsk();
 });
-window.addEventListener('online',function(){ try{ if(client){ client.nudge(); setTimeout(function(){ try{ if(client.connected)client.probe(); }catch(e){} },400); } }catch(e){} });
+window.addEventListener('online',function(){ try{ if(client){ try{ window._flightReset(); }catch(e){} client.nudge(); setTimeout(function(){ try{ if(client.connected)client.probe(); }catch(e){} },400); } }catch(e){} });
 window.addEventListener('focus',function(){ try{ if(client&&!client.connected)client.nudge(); }catch(e){} });
 setInterval(function(){ try{ if(client&&!client.connected&&!document.hidden)client.nudge(); }catch(e){} },4000);
 /* watchdog: 20s se zyada koi try atka rahe to hi socket tod do (pehle har 5s tod deta tha -> kabhi connect hi nahi hota tha) */
