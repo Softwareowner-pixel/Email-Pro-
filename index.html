@@ -1553,7 +1553,7 @@ function netShow(){
   if($('chat').style.display!=='flex'||maskOn){ el.textContent=''; return; }
   var me=myNet.ok===1?netTxt(myNet):(myNet.ok===0?'…':'🔴 net nahi');
   var fr=(peerNet.at&&Date.now()-peerNet.at<50000)?netTxt(peerNet):'—';
-  el.textContent='📶 Aap: '+me+'\n👤 Dost: '+fr;
+  el.textContent='📶 Aap: '+me+'\n👤 Dost: '+fr+((typeof pendQ!=='undefined'&&pendQ.length&&client&&client.diag)?'\n⚠ Atka: '+(window._hubErr||'jawab nahi')+' · '+client.diag():'');
 }
 function netTime(url,opt){
   var ac=window.AbortController?new AbortController():null, t=setTimeout(function(){ if(ac)ac.abort(); },15000), t0=performance.now();
@@ -1579,6 +1579,7 @@ function netCheck(){
   });
 }
 setInterval(netCheck,20000);
+setInterval(function(){ try{ if(pendQ.length)netShow(); }catch(e){} },1000);
 setTimeout(netCheck,2500);
 function peerStatus(now){
   var gl=window.gameLive&&gameLive(); if(gl)return gl;   /* dost game mein ha to LIVE */
@@ -1687,7 +1688,7 @@ function HubCon(base,id){
   function send(o){ try{ if(ws&&ws.readyState===1){ ws.send(JSON.stringify(o)); return true; } }catch(e){} return false; }
   function viaHttp(x,p,q,r,cb){
     var body=JSON.stringify({x:x,p:p,q:q,r:r,id:id}), fin=false, ac=window.AbortController?new AbortController():null;
-    var end=function(err){ if(fin)return; fin=true; clearTimeout(tm); if(cb)cb(err); };
+    var end=function(err){ if(fin)return; fin=true; clearTimeout(tm); window._hubErr=err?String(err.message||err).slice(0,40):''; window._hubErrAt=Date.now(); if(cb)cb(err); };
     var tm=setTimeout(function(){ try{ if(ac)ac.abort(); }catch(e){} end(new Error('timeout')); },body.length>60000?30000:3000);   /* atki hui request 8s mein khatam: warna retry kabhi shuru hi nahi hota tha */
     try{ var o={method:'POST',body:body,keepalive:body.length<60000}; if(ac)o.signal=ac.signal; fetch(base.replace(/^ws/,'http')+'/pub',o).then(function(res){ end(res.ok?null:new Error('http '+res.status)); }).catch(function(e){ end(e||new Error('http')); }); }catch(e){ end(e); }
   }
@@ -1793,6 +1794,7 @@ function MultiMqtt(id){
     return self;
   };
   /* koi WebSocket connected nahi: apne hub ko HTTP se bhejo; mqtt brokers pehli baar apni queue mein rakh lein */
+  self.diag=function(){ return cons.map(function(c){ return (c.__hub?'hub':'mq')+(c.connected?'✓':'✗'); }).join(' '); };
   self.http=function(topic,msg,opts,cb){ cons.forEach(function(c){ if(c.__hub){ try{ c.http(topic,msg,opts,cb); }catch(e){} } }); };
   self.direct=function(topic,msg,opts,first,ack){ cons.forEach(function(c){ try{
     if(c.__hub)c.publish(topic,msg,opts,function(err){ if(!err&&ack)ack(); });

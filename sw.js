@@ -1,5 +1,5 @@
 /* Mail - auto update service worker (network-first) */
-var CACHE='mail-v65';
+var CACHE='mail-v66';
 var CORE=['./','index.html','vault.js','game.js','extra.js','manifest.json','icon-192.png'];
 var MORE=['game.html','games.html','xo.html','fw.html','vs.html','iq.html','lafz.html','ekline.html'];
 
