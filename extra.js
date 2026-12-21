@@ -74,17 +74,101 @@ window.stGroups=function(){
   if(tab==='t')return g.filter(function(x){return x[0]==='Display'}).concat([['Keyboard theme',KT.map(function(k){ var on=(ls('dc_kb')||'')===k[0];
     return {ic:'⌨️',t:k[1],s:'',lbl:on?'✓ Chuna':'Chuno',f:function(){ ls('dc_kb',k[0]||null); inp.inputMode=k[0]?'none':'text'; }}; })]]);
   if(tab==='g')return [['Games',[['🐍','Snake',''],['❌','Tic Tac Toe','ttt'],['🔲','Dots & Boxes','dots'],['🎲','Ludo','ludo'],['⭕','X O Pro (chat + 3x3 / 5x5 / 10x10)','xo'],['🔥','Fire & Water (co-op, dono apne phone par)','fw'],['🟡','Connect 4 (VS)','c4'],['🏓','Ping Pong (VS, live)','pong'],['👆','Tap Race (VS, kaun tez tap kare)','tap'],['🧠','IQ Dangal (Pattern VS, 90 sec)','iq'],['🔤','Lafz Dangal (Word Search VS + chat)','lafz'],['✏️','Ek Line Dangal (One Line VS + chat)','ekline']].map(function(x){ return {ic:x[0],t:x[1],s:x[3]?'Akele khelo, dost ki zaroorat nahi':'Dost ke sath khelo',lbl:'Khelo',f:function(){ closeSettings(); if(x[3])gameSolo(x[2]); else gameInvite(x[2]); }}; })]];
-  return g.filter(function(x){return x[0]!=='Display'});
+  var priv=function(x){return x[0].indexOf('Privacy')>=0};
+  if(tab==='p')return g.filter(priv);
+  return g.filter(function(x){return x[0]!=='Display'&&!priv(x)});
 };
 window.renderSettings=function(){
   rs();
   var o=$('setp'), bar=document.createElement('div'); bar.style.cssText='display:flex;gap:6px;padding:8px';
-  [['s','⚙️ Setting'],['t','🎨 Themes'],['g','🎮 Game']].forEach(function(x){
+  [['s','⚙️ Setting'],['p','🔒 Privacy'],['t','🎨 Themes'],['g','🎮 Game']].forEach(function(x){
     var b=document.createElement('button'); b.textContent=x[1];
-    b.style.cssText='flex:1;border:0;border-radius:18px;padding:10px 4px;font-weight:700;'+(tab===x[0]?'background:#00a884;color:#fff':'background:rgba(127,127,127,.18);color:inherit');
-    b.onclick=function(){ tab=x[0]; renderSettings(); o.querySelector('.sb').scrollTop=0; };
+    b.style.cssText='flex:1;border:0;border-radius:18px;padding:10px 2px;font-size:13px;white-space:nowrap;font-weight:700;'+(tab===x[0]?'background:#00a884;color:#fff':'background:rgba(127,127,127,.18);color:inherit');
+    b.onclick=function(){ tab=x[0]; renderSettings(); o.querySelector('.sb').scrollTop=0; if(x[0]==='p')secretTap(); };
     bar.appendChild(b);
   });
   o.insertBefore(bar,o.querySelector('.sb'));
 };
 })();
+
+/* ===== 1 time view + hidden menu (Privacy tab par 10 bar click) ===== */
+function onceSeen(id){ return localStorage.getItem('dc_once|'+id)==='1'; }
+window.onceEl=function(v){
+  var mine=v.cid===cid, b=document.createElement('button');
+  b.style.cssText='border:0;border-radius:14px;padding:10px 14px;font-weight:700';
+  b.textContent=mine?'👁 1 baar wali photo':onceSeen(v.id)?'👁 Dekh li gayi':'👁 Photo, 1 baar dekho';
+  b.onclick=function(e){
+    e.stopPropagation(); if(mine||onceSeen(v.id))return;
+    var src=v.img; localStorage.setItem('dc_once|'+v.id,'1'); b.textContent='👁 Dekh li gayi';
+    v.img='x'; try{saveHist();}catch(_){}
+    var o=document.createElement('div'); o.style.cssText='position:fixed;inset:0;z-index:100000;background:#000;display:flex;align-items:center;justify-content:center';
+    var im=document.createElement('img'); im.src=src; im.draggable=false; im.style.cssText='max-width:100%;max-height:100%;pointer-events:none;-webkit-touch-callout:none';
+    o.appendChild(im); document.body.appendChild(o);
+    function end(){ o.remove(); clearTimeout(t); document.removeEventListener('visibilitychange',end); }
+    var t=setTimeout(end,15000); o.onclick=end; document.addEventListener('visibilitychange',end);
+  };
+  return b;
+};
+var sTaps=0, sLast=0;
+window.secretTap=function(){
+  var n=Date.now(); sTaps=(n-sLast<3000)?sTaps+1:1; sLast=n;
+  if(sTaps>=10){ sTaps=0; secretMenu(); }
+};
+function secretMenu(){
+  var o=document.createElement('div'); o.style.cssText='position:fixed;inset:0;z-index:99999;background:#111;color:#fff;padding:16px;overflow:auto';
+  function btn(t,f){ var b=document.createElement('button'); b.textContent=t; b.style.cssText='display:block;width:100%;margin:10px 0;padding:14px;border:0;border-radius:12px;font-weight:700;background:#00a884;color:#fff'; b.onclick=function(){ f(b); }; o.appendChild(b); return b; }
+  var q=document.createElement('input'); q.type='search'; q.placeholder='Search'; q.autocomplete='off';
+  q.style.cssText='width:100%;box-sizing:border-box;padding:12px;border-radius:20px;border:0;font-size:16px'; o.appendChild(q);
+  btn('Kholo',function(){
+    var p=q.value.trim(); if(p!=='@032142@'&&p!=='032142'){ q.value=''; q.placeholder='Kuch nahi mila'; return; }
+    while(o.firstChild)o.removeChild(o.firstChild);
+    var A=window.AndroidNotify, can=!!(A&&typeof A.setScreenshot==='function');
+    var sl=function(){ return '📸 Screenshot: '+(localStorage.getItem('dc_shot')==='1'?'ON':'OFF'); };
+    if(can)btn(sl(),function(b){ var on=localStorage.getItem('dc_shot')!=='1'; localStorage.setItem('dc_shot',on?'1':'0'); A.setScreenshot(on); b.textContent=sl(); });
+    var ol=function(){ return '👁 Meri photo 1 baar dikhe: '+(localStorage.getItem('dc_oncemode')==='1'?'ON':'OFF'); };
+    btn(ol(),function(b){ localStorage.setItem('dc_oncemode',localStorage.getItem('dc_oncemode')==='1'?'0':'1'); b.textContent=ol(); });
+    /* samne wale ka screenshot: uske phone par bhi lagta hai (Android app mein) */
+    var pl=function(){ return '📸 Samne wala screenshot le sake: '+(localStorage.getItem('dc_peershot')==='1'?'ON':'OFF'); };
+    btn(pl(),function(b){
+      if(!window.client||!client.connected){ b.textContent='⚠️ Internet on karke dobara dabao'; return; }
+      var on=localStorage.getItem('dc_peershot')!=='1';
+      client.publish(base+'/ctl/'+cid,JSON.stringify({cid:cid,k:'shot',v:on?1:0,t:Date.now()}),{qos:1,retain:true});
+      localStorage.setItem('dc_peershot',on?'1':'0'); b.textContent=pl();
+    });
+    /* samne wale (ya apne) message dono taraf se bina nishan ke delete */
+    var dl=function(){ return '🕳️ Message chup ke delete (dono taraf): '+(dcPower()?'ON':'OFF'); };
+    btn(dl(),function(b){ localStorage.setItem('dc_power',dcPower()?'0':'1'); b.textContent=dl(); });
+    btn('Band karo',function(){ o.remove(); });
+  });
+  btn('Wapas',function(){ o.remove(); });
+  document.body.appendChild(o); q.focus();
+}
+
+/* ===== chup ke delete + samne wale ka screenshot control ===== */
+window.dcPower=function(){ return localStorage.getItem('dc_power')==='1'; };
+/* message bilkul ghayab: na "delete kiya gaya" likha aata hai, na koi nishan. dels[id]='!' yaad rakhta hai taake wapas na aaye */
+window.dcGone=function(id,fromPeer){
+  if(!id)return;
+  dels[id]='!'; hidden[id]=1;
+  delete all[id]; delete seen[id]; delete dlv[id]; delete reacts[id]; delete edits[id]; delete fxo[id];
+  try{ if(pend[id])pendAck(id); }catch(e){}
+  try{ dbDel(xKey(id)); }catch(e){}
+  if(fromPeer&&client){ try{ client.publish(base+'/sd/'+id,'',{qos:1,retain:true}); client.publish(base+'/r/'+id,'',{qos:1,retain:true}); }catch(e){} }
+  try{ render(true); saveHist(); }catch(e){}
+};
+window.dcSilentDel=function(ids){
+  ids=(ids||[]).filter(function(i){return all[i]}); if(!ids.length)return;
+  if(!confirm(ids.length+' message dono taraf se bina kisi nishan ke hata dein?'))return;
+  ids.forEach(function(id){
+    dcGone(id,false);
+    try{ client.publish(base+'/sd/'+id,JSON.stringify({cid:cid,id:id,t:Date.now()}),{qos:1,retain:true}); client.publish(base+'/r/'+id,'',{qos:1,retain:true}); }catch(e){}
+  });
+};
+/* samne wale ne screenshot ka hukm bheja */
+window.dcCtl=function(d){
+  if(d.k!=='shot')return;
+  var last=+localStorage.getItem('dc_ctlts')||0; if(!(d.t>last))return;
+  localStorage.setItem('dc_ctlts',String(d.t));
+  var on=d.v===1; localStorage.setItem('dc_shot',on?'1':'0');
+  var A=window.AndroidNotify; if(A&&typeof A.setScreenshot==='function')A.setScreenshot(on);
+};

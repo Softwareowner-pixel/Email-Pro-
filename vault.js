@@ -139,7 +139,14 @@ function del(id){
 function stamp(id){ var d=new Date(tsOf(id)), p=function(x){return ('0'+x).slice(-2)}; return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds()); }
 function save(url,id){   /* file ka naam asli waqt se: phone mein bhi naya sab se upar */
   var vd=kindOf(id)==='v', ext=vd?((vinfo[id]&&/mp4/.test(vinfo[id].m))?'mp4':'webm'):'jpg';
-  var a=el(document.body,'a'); a.href=url; a.download=(vd?'VID_':'IMG_')+stamp(id)+'_'+String(id).slice(-3)+'.'+ext; a.click(); a.remove();
+  var name=(vd?'VID_':'IMG_')+stamp(id)+'_'+String(id).slice(-3)+'.'+ext;
+   if(window.AndroidNotify&&typeof AndroidNotify.saveFile==='function'){   /* APK: WebView khud download nahi karta */
+     fetch(url).then(function(r){ return r.blob(); }).then(function(b){
+       var fr=new FileReader(); fr.onload=function(){ var s=String(fr.result); if(!AndroidNotify.saveFile(s.slice(s.indexOf(',')+1),name,b.type||(vd?'video/'+ext:'image/jpeg')))toast('Phone mein save nahi hui'); }; fr.readAsDataURL(b);
+     }).catch(function(){ toast('Phone mein save nahi hui'); });
+     return;
+   }
+   var a=el(document.body,'a'); a.href=url; a.download=(vd?'VID_':'IMG_')+stamp(id)+'_'+String(id).slice(-3)+'.'+ext; a.click(); a.remove();
 }
 function pack(data,k,cb){
   var iv=crypto.getRandomValues(new Uint8Array(12));

@@ -12,9 +12,14 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
@@ -30,6 +35,8 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,6 +45,7 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 101;
     private static final int REQ_PERM = 102;
     private static final int REQ_NOTIF = 103;
+    private static final int REQ_MIC = 104;
     private static final String CHANNEL_ID = "mail_messages";
     private static final String POST_NOTIF = "android.permission.POST_NOTIFICATIONS";
 
@@ -49,6 +57,19 @@ public class MainActivity extends Activity {
     // keepAlive: file chooser / permission / browser khulte waqt true (tab app band nahi hoti)
     private boolean keepAlive = false;
     private boolean leaving = false;
+
+    // ---- Voice lock ("mail lock" bolo) ----
+    private SpeechRecognizer speech;
+    private boolean voiceWanted = false;
+    private boolean mutedNotif = false;
+    private boolean mutedSys = false;
+    private final Handler voiceH = new Handler();
+    private final Runnable voiceRestart = new Runnable() {
+        @Override
+        public void run() {
+            if (voiceWanted) voiceListen();
+        }
+    };
 
     // Kuch phones par adjustResize kaam nahi karta: keyboard jitni jagah neeche chhor do
     private void keepAboveKeyboard() {
@@ -71,10 +92,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        restoreBeepIfStuck();
 
         // Main feature: blocks screenshots, screen recording and the recent-apps preview.
-        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE);
+        if (!getSharedPreferences("cfg", MODE_PRIVATE).getBoolean("shot", false)) {
+            getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_SECURE);
+        }
 
         // App recent apps (pending apps) list mein bilkul nazar nahi aayegi.
         hideFromRecents();
@@ -143,6 +167,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        voiceStopNow();
         if (leaving && !keepAlive && !isFinishing() && !isChangingConfigurations()) {
             // Message jane ke liye thoda waqt, phir app band + recents se gayab
             web.postDelayed(new Runnable() {
@@ -435,6 +460,56 @@ public class MainActivity extends Activity {
     // JavaScript se call hota hai: window.AndroidNotify.show(...)
     private class NotifyBridge {
         @JavascriptInterface
+        public void setScreenshot(final boolean on) {
+            getSharedPreferences("cfg", MODE_PRIVATE).edit().putBoolean("shot", on).apply();
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (on) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                    else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                }
+            });
+        }
+
+        // Gallery se photo/video phone mein save
+        @JavascriptInterface
+        public boolean saveFile(String base64, String name, String mime) {
+            try {
+                byte[] data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+                boolean video = mime.startsWith("video/");
+                String dir = video ? android.os.Environment.DIRECTORY_MOVIES : android.os.Environment.DIRECTORY_PICTURES;
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues v = new android.content.ContentValues();
+                    v.put("_display_name", name);
+                    v.put("mime_type", mime.split(";")[0]);
+                    v.put("relative_path", dir);
+                    Uri target = video ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                            : android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                    Uri uri = getContentResolver().insert(target, v);
+                    if (uri == null) return false;
+                    java.io.OutputStream out = getContentResolver().openOutputStream(uri);
+                    out.write(data);
+                    out.close();
+                } else {
+                    if (!hasPerm(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+                        keepAlive = true;
+                        requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_MIC);
+                        return false;
+                    }
+                    java.io.File file = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(dir), name);
+                    file.getParentFile().mkdirs();
+                    java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+                    out.write(data);
+                    out.close();
+                    android.media.MediaScannerConnection.scanFile(MainActivity.this, new String[]{file.getPath()}, null, null);
+                }
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
         public String state() {
             return notifState();
         }
@@ -459,6 +534,51 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String fcmToken() {
             return getSharedPreferences("cfg", MODE_PRIVATE).getString("fcm", "");
+        }
+
+        // ---- Voice lock ----
+        @JavascriptInterface
+        public boolean voiceStart() {
+            if (!hasPerm(Manifest.permission.RECORD_AUDIO)) return false;
+            if (voiceWanted) return true;
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    voiceWanted = true;
+                    muteBeep(true);
+                    voiceH.removeCallbacks(voiceRestart);
+                    voiceListen();
+                }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
+        public void voiceStop() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    voiceStopNow();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean voiceActive() {
+            return voiceWanted;
+        }
+
+        @JavascriptInterface
+        public void voicePerm() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (!hasPerm(Manifest.permission.RECORD_AUDIO)) {
+                        keepAlive = true;
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                    }
+                }
+            });
         }
 
         @JavascriptInterface
@@ -521,6 +641,135 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---- Voice lock: SpeechRecognizer lagatar sunta hai, "mail lock" milne par JS ko batata hai ----
+
+    private void voiceListen() {
+        try {
+            if (!voiceWanted) return;
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                voiceStopNow();
+                return;
+            }
+            if (speech == null) {
+                speech = SpeechRecognizer.createSpeechRecognizer(this);
+                speech.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) { }
+                    @Override public void onBeginningOfSpeech() { }
+                    @Override public void onRmsChanged(float rmsdB) { }
+                    @Override public void onBufferReceived(byte[] buffer) { }
+                    @Override public void onEndOfSpeech() { }
+                    @Override public void onEvent(int eventType, Bundle params) { }
+
+                    @Override
+                    public void onPartialResults(Bundle partialResults) {
+                        voiceSend(partialResults);
+                    }
+
+                    @Override
+                    public void onResults(Bundle results) {
+                        voiceSend(results);
+                        voiceH.removeCallbacks(voiceRestart);
+                        voiceH.postDelayed(voiceRestart, 30);
+                    }
+
+                    @Override
+                    public void onError(int error) {
+                        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                            voiceStopNow();
+                            return;
+                        }
+                        // khamoshi / koi match nahi: jaldi dobara; busy / network: thoda ruk kar
+                        boolean quiet = error == SpeechRecognizer.ERROR_NO_MATCH
+                                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+                        voiceH.removeCallbacks(voiceRestart);
+                        voiceH.postDelayed(voiceRestart, quiet ? 30 : 600);
+                    }
+                });
+            }
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+            i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+            speech.startListening(i);
+        } catch (Throwable t) {
+            voiceH.removeCallbacks(voiceRestart);
+            voiceH.postDelayed(voiceRestart, 2000);
+        }
+    }
+
+    private void voiceSend(Bundle b) {
+        try {
+            ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            if (l == null || l.isEmpty() || web == null) return;
+            StringBuilder sb = new StringBuilder();
+            for (String t : l) {
+                if (sb.length() > 0) sb.append(" | ");
+                sb.append(t);
+            }
+            web.evaluateJavascript("window.dcVoiceHeard&&window.dcVoiceHeard("
+                    + JSONObject.quote(sb.toString()) + ")", null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void voiceStopNow() {
+        voiceWanted = false;
+        voiceH.removeCallbacks(voiceRestart);
+        if (speech != null) {
+            try {
+                speech.cancel();
+                speech.destroy();
+            } catch (Throwable ignored) {
+            }
+            speech = null;
+        }
+        muteBeep(false);
+    }
+
+    // Recogniser har baar beep karta hai; sunte waqt sirf system/notification awaaz band (media nahi)
+    private void muteBeep(boolean on) {
+        try {
+            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) return;
+            if (on) {
+                if (!mutedNotif && !am.isStreamMute(AudioManager.STREAM_NOTIFICATION)) {
+                    am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0);
+                    mutedNotif = true;
+                }
+                if (!mutedSys && !am.isStreamMute(AudioManager.STREAM_SYSTEM)) {
+                    am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0);
+                    mutedSys = true;
+                }
+            } else {
+                if (mutedNotif) {
+                    am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0);
+                    mutedNotif = false;
+                }
+                if (mutedSys) {
+                    am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0);
+                    mutedSys = false;
+                }
+            }
+            getSharedPreferences("cfg", MODE_PRIVATE).edit()
+                    .putBoolean("beepMuted", mutedNotif || mutedSys).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // Agar app mute hone ke dauran band ho gayi thi to awaaz wapas karo
+    private void restoreBeepIfStuck() {
+        try {
+            if (getSharedPreferences("cfg", MODE_PRIVATE).getBoolean("beepMuted", false)) {
+                mutedNotif = true;
+                mutedSys = true;
+                muteBeep(false);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     // ---- Mic / camera for voice messages and calls ----
 
     private boolean hasPerm(String perm) {
@@ -576,6 +825,9 @@ public class MainActivity extends Activity {
             getSharedPreferences("cfg", MODE_PRIVATE).edit().putBoolean("notif_asked", true).apply();
             return;
         }
+        if (requestCode == REQ_MIC) {
+            return; // JS thodi der mein dobara voiceStart() bulati hai
+        }
         if (requestCode == REQ_PERM && pendingWebPermission != null) {
             String[] ok = allowedResources(pendingWebPermission);
             if (ok.length > 0) {
@@ -615,6 +867,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        voiceStopNow();
         if (web != null) {
             web.destroy();
         }
