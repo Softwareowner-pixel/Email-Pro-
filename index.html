@@ -682,6 +682,7 @@ body.dark #fcb button{background:#2a3942;box-shadow:none}
 *,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 body.gl::before{animation:none!important}
 body.gl .pill,body.gl #sq,body.gl #menu,body.gl #emp,body.gl #rec,body.gl #bar .bx{background:color-mix(in srgb,var(--g-p,#fff) 94%,transparent)!important}
+body.gl header{background:color-mix(in srgb,var(--g-h,#008069) 94%,transparent)!important}
 /* message effects sirf aakhri 4 messages par chalein */
 #msgs>.m:not(:nth-last-child(-n+4)),#msgs>.m:not(:nth-last-child(-n+4)) *,#msgs>.m:not(:nth-last-child(-n+4))::after{animation:none!important}
 </style>
@@ -1129,7 +1130,8 @@ function hhmm(ts){return new Date(ts).toLocaleTimeString([],{hour:'2-digit',minu
 
 /* ---------- emoji mask + search secret code ---------- */
 function sqSet(){return !!ls('dc_sq')}
-var maskOn = ls('dc_mask')==='1' && !!ls('dc_sq'), sqText='';
+var maskOn = !!ls('dc_sq'), sqText='';   /* app kisi bhi tarah band hui ho: dobara khulne par emoji */
+function slowNet(){ var c=navigator.connection; return !!(c&&(c.saveData||/2g/.test(c.effectiveType||'')))||(typeof myNet!=='undefined'&&!!myNet&&(myNet.ok===-1||myNet.ms>1500)); }
 var MASK_EM='😀 😂 😍 😎 🥳 😴 🤔 😇 🙃 😜 🤗 😋 🥰 😏 😅 🤩 😬 🙄 😌 😢 😡 🤠 🤓 😺 🐶 🐱 🦊 🐼 🐸 🐵 🌸 🌼 🍀 ⭐ 🌙 ☀️ 🔥 🍕 🍔 🍩 🍉 🍓 ☕ ⚽ 🎈 🎁 🎵 🚗 ✈️'.split(' ');
 function seedOf(id){var n=0;String(id).split('').forEach(function(c){n+=c.charCodeAt(0)});return n}
 function maskText(str,seed){
@@ -1551,7 +1553,7 @@ function netShow(){
   if($('chat').style.display!=='flex'||maskOn){ el.textContent=''; return; }
   var me=myNet.ok===1?netTxt(myNet):(myNet.ok===0?'…':'🔴 net nahi');
   var fr=(peerNet.at&&Date.now()-peerNet.at<50000)?netTxt(peerNet):'—';
-  el.textContent='📶 Aap: '+me+'   |   Dost: '+fr;
+  el.textContent='📶 Aap: '+me+'\n👤 Dost: '+fr;
 }
 function netTime(url,opt){
   var ac=window.AbortController?new AbortController():null, t=setTimeout(function(){ if(ac)ac.abort(); },15000), t0=performance.now();
@@ -1707,7 +1709,7 @@ function HubCon(base,id){
     if(dead)return; clearTimeout(self.reconnectTimer); self.reconnectTimer=null;
     var w; try{ w=new WebSocket(base+'/ws?id='+encodeURIComponent(id)); }catch(e){ later(); return; }
     ws=w;
-    clearTimeout(tOpen); tOpen=setTimeout(function(){ if(ws===w&&!self.connected)down(w); },15000);
+    clearTimeout(tOpen); tOpen=setTimeout(function(){ if(ws===w&&!self.connected)down(w); },45000);
     w.onopen=function(){ if(ws===w)send({t:'hello',id:id}); };
     w.onmessage=function(ev){
       if(ws!==w)return; var d; try{ d=JSON.parse(ev.data); }catch(e){ return; }
@@ -1724,7 +1726,7 @@ function HubCon(base,id){
         clearInterval(hb); hb=setInterval(function(){ if(ws!==w){ clearInterval(hb); return; } var sent=Date.now(); send({t:'ping'}); setTimeout(function(){
           if(ws!==w)return; if(lastRx>=sent){ lastBuf=-1; return; }
           var b=w.bufferedAmount||0; if(b>0&&(lastBuf<0||b<lastBuf)){ lastBuf=b; return; }   /* slow net par upload chal rahi hai: socket mat todo */
-          down(w); },10000); },15000);
+          down(w); },30000); },25000);
         var ks=Object.keys(subs); if(ks.length)send({t:'sub',f:ks,s:lastTs});   /* reconnect: sirf naye retained maango */
         emit('connect');
       }
@@ -1745,7 +1747,9 @@ function HubCon(base,id){
     if(typeof opts==='function'){ cb=opts; opts=null; } opts=opts||{};
     var p=(msg==null)?'':String(msg), q=opts.qos?1:0, r=opts.retain?1:0;
     if(self.connected&&ws&&ws.readyState===1){
-      if(q){ var k=++kc; acks[k]={x:topic,p:p,q:q,r:r,cb:cb,t:setTimeout(function(){ settle(k,false); },9000+p.length/8)}; send({t:'p',k:k,x:topic,p:p,q:q,r:r}); }
+      if(q){ var k=++kc; acks[k]={x:topic,p:p,q:q,r:r,cb:cb,t:setTimeout(function(){ settle(k,false); },30000+p.length)}; send({t:'p',k:k,x:topic,p:p,q:q,r:r});
+        if(/\/msg$/.test(topic)&&p.length<6000)setTimeout(function(){ if(!acks[k])return; viaHttp(topic,p,q,r,function(err){ var a=acks[k]; if(!err&&a){ delete acks[k]; clearTimeout(a.t); if(a.cb)a.cb(null); } }); },1000);
+      }
       else { send({t:'p',x:topic,p:p,q:0,r:r}); if(cb)cb(null); }
       return self;
     }
@@ -1755,7 +1759,7 @@ function HubCon(base,id){
   setTimeout(open,0);
 }
 function MultiMqtt(id){
-  var self=this, cons=[], hs={}, outbox=[], rtcSeen={}, dead=false, peerHubAt=0;
+  var self=this, cons=[], hs={}, outbox=[], rtcSeen={}, dead=false, peerHubAt=0, slowT={};
   function hubCon(){ for(var i=0;i<cons.length;i++){ if(cons[i].__hub&&cons[i].connected)return cons[i]; } return null; }
   self.peerOnHub=function(){ return !!hubCon()&&Date.now()-peerHubAt<30000; };
   function emit(n,a,b,c){ if(dead)return; (hs[n]||[]).forEach(function(f){ try{f(a,b,c)}catch(e){} }); }
@@ -1772,9 +1776,15 @@ function MultiMqtt(id){
     var sent=false, acked=false, only=(opts&&opts.via!==undefined)?(opts.via%cons.length):-1;
     if(only>=0&&!cons[only].connected)only=-1;
     var hub=hubCon(), list=(only>=0)?[cons[only]]:cons;
-    if(self.peerOnHub()&&String(topic).indexOf(base+'/')===0)list=[hub];
+    var tp=String(topic), mineT=tp.indexOf(base+'/')===0;
+    if(slowNet()){
+      var k=tp.slice(base.length+1);
+      if(mineT&&(k==='typing'||k==='rec'))return self;
+      if(mineT&&(k==='pres'||k.indexOf('ps/')===0)&&String(msg).indexOf('"on":0')<0){ var kk=k==='pres'?'p':'s', tn=Date.now(); if(tn-(slowT[kk]||0)<20000)return self; slowT[kk]=tn; }
+    }
+    if(hub&&mineT&&(slowNet()||self.peerOnHub()))list=[hub];
     var ackHub=(hub&&list.indexOf(hub)>=0)?hub:null;   /* hub ho to tick/notification usi ke jawab par */
-    list.forEach(function(c){ if(c.connected||c.__hub){ if(c.connected)sent=true; try{ c.publish(topic,msg,opts,(ack&&(!ackHub||c===ackHub))?function(err){ if(!err&&!acked){ acked=true; try{ack();}catch(e){} } }:undefined); }catch(e){} } });
+    list.forEach(function(c){ if(c.connected||c.__hub){ if(c.connected)sent=true; try{ c.publish(topic,msg,opts,ack?function(err){ if(err)return; var fire=function(){ if(!acked){ acked=true; try{ack();}catch(e){} } }; if(!ackHub||c===ackHub)fire(); else setTimeout(fire,1000); }:undefined); }catch(e){} } });
     if(!sent&&opts&&opts.qos===1){ outbox.push({t:topic,m:msg,o:opts}); if(outbox.length>300)outbox.shift(); }
     if(cb)try{cb()}catch(e){}
     return self;
@@ -1791,7 +1801,7 @@ function MultiMqtt(id){
   /* unstick: koi try 20s se atka ho (socket khulta hi nahi) to wohi socket tod do, mqtt.js khud naya try karega */
   self.unstick=function(){ if(dead)return; cons.forEach(function(c){ if(!c.connected&&!c.reconnectTimer){ try{ c.stream.destroy(); }catch(e){} } }); };
   /* probe: connected dikh raha hai magar shayad mara hua socket (background se wapas) -> chhota test, jawab na aaye to hi tod do */
-  self.probe=function(){ if(dead)return; cons.forEach(function(c){ if(!c.connected)return; var ok=false; try{ c.publish('dostchat-v1/_p/'+id,String(Date.now()),{qos:1},function(){ ok=true; }); }catch(e){} setTimeout(function(){ if(!ok&&!dead&&c.connected){ try{ if(c.stream.socket&&c.stream.socket.bufferedAmount>0)return; c.stream.destroy(); }catch(e){} } },9000); }); };
+  self.probe=function(){ if(dead)return; cons.forEach(function(c){ if(!c.connected)return; var ok=false; try{ c.publish('dostchat-v1/_p/'+id,String(Date.now()),{qos:1},function(){ ok=true; }); }catch(e){} setTimeout(function(){ if(!ok&&!dead&&c.connected){ try{ if(c.stream.socket&&c.stream.socket.bufferedAmount>0)return; c.stream.destroy(); }catch(e){} } },30000); }); };
   /* close: purana connection poora band (naya chat kholne par 2 connection ek hi id se na ladein) */
   self.close=function(){ dead=true; cons.forEach(function(c){ try{ c.end(true); }catch(e){} }); };
   self.stream={destroy:function(){ cons.forEach(function(c){ try{ c.stream.destroy(); }catch(e){ try{ c.reconnect(); }catch(_){} } }); }};
@@ -1815,14 +1825,14 @@ function MultiMqtt(id){
       emit('message',tp,pl,pk);
     });
   }
-  BROKERS.forEach(function(url){ wire(mqtt.connect(url,{reconnectPeriod:2000,connectTimeout:15000,keepalive:20,resubscribe:true,clean:false,clientId:id})); });
+  BROKERS.forEach(function(url){ wire(mqtt.connect(url,{reconnectPeriod:2000,connectTimeout:45000,keepalive:20,resubscribe:true,clean:false,clientId:id})); });
   if(window.HUB_URL){ try{ wire(new HubCon(window.HUB_URL,id)); }catch(e){} }
 }
 var lastAck=0;
 function resendAcks(){
   /* delivered / played ki khabar dobara bhejo (pehli wali net ki wajah se kho gayi ho to) */
   var n=Date.now(); if(n-lastAck<5000)return; lastAck=n;
-  var ids=Object.keys(all).filter(function(i){var m=all[i];return m&&m.cid!==cid&&!m.deleted}).sort(function(a,b){return all[b].ts-all[a].ts}).slice(0,60);
+  var ids=Object.keys(all).filter(function(i){var m=all[i];return m&&m.cid!==cid&&!m.deleted}).sort(function(a,b){return all[b].ts-all[a].ts}).slice(0,slowNet()?10:60);
   if(ids.length)pub('seen',{cid:cid,dlv:ids,ids:ids.filter(function(i){return sentSeen[i]})});
   var pl=ids.filter(function(i){return played[i]&&all[i].audio});
   if(pl.length){ var pc={}; pl.forEach(function(i){ if(plays[i])pc[i]=plays[i]; }); pub('played',{cid:cid,ids:pl,pc:pc}); }
@@ -1867,7 +1877,7 @@ function start(){
   $('join').style.display='none'; $('chat').style.display='flex'; conn='connecting…'; setStatus();
   base='dostchat-v1/'+room; pendLoad();
   loadHist(function(){ render(false); });
-  setTimeout(ntfyFirstRun,2500); setTimeout(pushRegister,3000);
+  setTimeout(ntfyFirstRun,2500); setTimeout(function(){ if(!sqSet()){ alert('Chat ko emoji mein chupane ke liye pehle apna secret code lagao. Wapas text dekhne ke liye yehi code Search mein likhna hoga.'); setSq(); if(sqSet())maskApply(true); } },1500); setTimeout(pushRegister,3000);
   try{ if(client&&client.close)client.close(); }catch(e){}
   var _dn=0;
   client=new MultiMqtt(pickClientId());
@@ -1885,7 +1895,7 @@ function start(){
     var n=Date.now(), f=_flight[id]||(_flight[id]={tries:0,next:0});
     if(n<f.next)return;   /* pehli copy abhi raaste mein hai: dobara bhej kar slow net ko jaam mat karo */
     var len=String(raw).length, first=!f.tries;
-    f.next=n+Math.min(120000,(9000+len/8)*Math.pow(1.5,f.tries)); f.tries++;
+    f.next=n+Math.min(120000,(30000+len)*Math.pow(1.5,f.tries)); f.tries++;
     /* notification message ke server tak pahunchne ke BAAD; badi voice/video ke liye sab tukre pahunchne par */
     var done=function(){ pendAck(id); var d; try{ d=JSON.parse(raw); }catch(e){ return; } if(!d.an&&!d.vn)relayPush(raw); };
     inPing();
@@ -1920,7 +1930,7 @@ function start(){
       if(t==='seen'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){seen[i]=1;dlv[i]=1}); (d.dlv||[]).forEach(function(i){dlv[i]=1}); render(true); } }
       else if(t==='typing'){ if(d.cid!==cid){ if(d.m==='stop'){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:d.m||''}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); }
       else if(t==='pres'){} }
-      else if(t==='pres'){ if(d.cid!==cid){ var was=peer&&Date.now()-peer.ts<20000; peer={cid:d.cid,name:d.name,ts:Date.now()}; if(!was){presPing();resendAcks();} setStatus(); } }
+      else if(t==='pres'){ if(d.cid!==cid){ var was=peer&&Date.now()-peer.ts<60000; peer={cid:d.cid,name:d.name,ts:Date.now()}; if(!was){presPing();resendAcks();} setStatus(); } }
       else if(t==='net'){ if(d.cid!==cid){ peerNet={k:+d.k||0,ms:+d.ms||0,at:Date.now()}; netShow(); } }
       else if(t==='rec'){ if(d.cid!==cid){ if(d.on===0){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:'rec'}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); } }
       else if(t==='played'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){played[i]=1}); Object.keys(d.pc||{}).forEach(function(i){ plays[i]=Math.max(plays[i]||0,d.pc[i]|0); }); scheduleSave(); render(true); } }
@@ -2546,7 +2556,7 @@ setInterval(function(){
   if(!client)return;
   if(client.connected){ downSince=0; return; }
   if(!downSince){ downSince=Date.now(); return; }
-  if(Date.now()-downSince>20000){ downSince=Date.now(); try{ client.unstick(); }catch(e){} }
+  if(Date.now()-downSince>50000){ downSince=Date.now(); try{ client.unstick(); }catch(e){} }
 },3000);
 
 /* ---------- screen on rakho (optional) ---------- */
