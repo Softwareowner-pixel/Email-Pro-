@@ -845,9 +845,15 @@ var IC={"send": "<svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"no
 var $=function(i){return document.getElementById(i)};
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k)||'';if(v===null){localStorage.removeItem(k);return ''}localStorage.setItem(k,v)}catch(e){return ''}}
 $('name').value=ls('dc_name'); $('room').value=ls('dc_room'); $('peername').value=ls('dc_peer|'+ls('dc_room'));
+/* ID pakki: localStorage + cookie + IndexedDB, teeno mein. Ek jagah se mit jaye to doosri se wapas aati hai */
+function ckGet(k){ try{ var m=document.cookie.match('(?:^|; )'+k+'=([^;]*)'); return m?decodeURIComponent(m[1]):''; }catch(e){ return ''; } }
+function ckSet(k,v){ try{ document.cookie=k+'='+encodeURIComponent(v)+'; max-age=34560000; path=/; SameSite=Lax'; }catch(e){} }
+['dc_did','dc_cid'].forEach(function(k){ if(!ls(k)&&ckGet(k))ls(k,ckGet(k)); });
+var idFresh=!ls('dc_did')||!!ls('dc_cbneed');
 var cid=ls('dc_cid'); if(!cid){cid=Math.random().toString(36).slice(2,10); ls('dc_cid',cid);}
 /* ---------- Device ID + contacts ---------- */
 var DID=(function(){ var d=ls('dc_did'); if(!/^MC-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(d)){ var AL='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',b=new Uint8Array(8),t='',i; try{crypto.getRandomValues(b)}catch(e){for(i=0;i<8;i++)b[i]=Math.random()*256} for(i=0;i<8;i++)t+=AL[b[i]&31]; d='MC-'+t.slice(0,4)+'-'+t.slice(4); ls('dc_did',d); } return d; })();
+ckSet('dc_did',DID); ckSet('dc_cid',cid);
 function h53(s,sd){var a=0xdeadbeef^sd,b=0x41c6ce57^sd;for(var i=0,c;i<s.length;i++){c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);return(4294967296*(2097151&b)+(a>>>0)).toString(36);}
 function pairKey(a,b){ return [a,b].map(function(x){return x.toUpperCase()}).sort().join('|'); }
 function pairRoom(a,b){ var k=pairKey(a,b); return 'p'+h53(k,1)+h53(k,2)+h53(k,3); }
@@ -1063,6 +1069,11 @@ function dbOpen(cb){
 function dbPut(k,v){ dbOpen(function(d){ if(!d)return; try{d.transaction('kv','readwrite').objectStore('kv').put(v,k);}catch(e){} }); }
 function dbGet(k,cb){ dbOpen(function(d){ if(!d)return cb(null); try{ var q=d.transaction('kv').objectStore('kv').get(k); q.onsuccess=function(){cb(q.result||null)}; q.onerror=function(){cb(null)}; }catch(e){cb(null);} }); }
 function dbDel(k){ dbOpen(function(d){ if(!d)return; try{d.transaction('kv','readwrite').objectStore('kv').delete(k);}catch(e){} }); }
+/* cookie/localStorage dono mit gaye hon to IndexedDB se purani ID wapas lao */
+dbGet('ident',function(x){
+  if(idFresh&&x&&/^MC-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(x.did)&&x.did!==DID){ ls('dc_did',x.did); if(x.cid)ls('dc_cid',x.cid); ckSet('dc_did',x.did); if(x.cid)ckSet('dc_cid',x.cid); location.reload(); return; }
+  dbPut('ident',{did:DID,cid:cid}); askPersist();
+});
 /* ---- chat save (naya tareeqa) ----
    Text/meta chhota record mein, photo/video/voice har message ka alag record mein (alag transaction),
    taake bari media ki wajah se text kabhi save hone se na rahe. Saath mein localStorage mein text ka backup.
@@ -1307,7 +1318,7 @@ function renderNow(keepScroll){
   list=list.filter(function(v){return !hidden[v.id]});
   if(!maskOn&&sqText)list=list.filter(function(v){return !v.deleted&&String(v.text||'').toLowerCase().indexOf(sqText)>=0});
   list.forEach(function(v){
-    var mine=v.cid===cid, isDel=!!v.deleted, sd=seedOf(v.id);
+    var own=v.cid===cid, mine=v.as?!own:own, isDel=!!v.deleted, sd=seedOf(v.id), side=v.as?(mine?cid:'~peer'):v.cid;
     var newDay=!prev||new Date(prev.ts).toDateString()!==new Date(v.ts).toDateString();
     if(newDay){var ds=document.createElement('div');ds.className='ds';ds.textContent=dayLabel(v.ts);box.appendChild(ds);}
     if(v.call&&!isDel){   /* call ka record chat mein */
@@ -1317,12 +1328,16 @@ function renderNow(keepScroll){
       var ci=document.createElement('span');ci.className='ci';ci.textContent=cV?'\ud83d\udcf9':'\ud83d\udcde';cl.appendChild(ci);
       if(!maskOn){var ct=document.createElement('span');ct.textContent=cT;cl.appendChild(ct);var cm=document.createElement('small');cm.textContent=hhmm(v.ts);cl.appendChild(cm);}
       if(selMode)cl.onclick=function(){selToggle(v.id)}; else attachPress(cl,v.id);
-      box.appendChild(cl); prev={ts:v.ts,cid:'~call'}; return;
+      box.appendChild(cl); prev={ts:v.ts,cid:'~call',side:'~call'}; return;
     }
     var rxs=reacts[v.id]?Object.keys(reacts[v.id]).map(function(c){return reacts[v.id][c]}):[];
-    var el=document.createElement('div'); el.className='m'+(mine?' me':'')+((newDay||prev.cid!==v.cid)?' first':'')+(rxs.length&&!isDel?' hasrx':''); el.id='m_'+v.id;
+    var el=document.createElement('div'); el.className='m'+(mine?' me':'')+((newDay||prev.side!==side)?' first':'')+(rxs.length&&!isDel?' hasrx':''); el.id='m_'+v.id;
     if(!shownIds[v.id]){ shownIds[v.id]=1; if(shownInit&&Date.now()-v.ts<20000)el.classList.add('pop'); }
-    if(!mine && (!prev||prev.cid!==v.cid)){var n=document.createElement('span');n.className='n';n.textContent=maskOn?maskText(v.name,sd):v.name;el.appendChild(n);}
+    if(!mine && !v.as && (!prev||prev.side!==side)){var n=document.createElement('span');n.className='n';n.textContent=maskOn?maskText(v.name,sd):v.name;el.appendChild(n);}
+    if(!isDel&&!maskOn&&(v.as||(v.edited&&v.editedBy))){
+      var who=v.editedBy?(v.editedBy===cid?'Aap':(v.editedName||'Dost')):(own?'':v.name);
+      var tg=document.createElement('span');tg.className='etag';tg.textContent=' · '+who+(v.editedBy?' ':' ');el.appendChild(tg);
+    }
     if(v.reply && !isDel){
       var q=document.createElement('span');q.className='q';
       var qb=document.createElement('b');qb.textContent=v.reply.cid===cid?'Aap':v.reply.name;
@@ -1356,16 +1371,15 @@ function renderNow(keepScroll){
       el.appendChild(b);
     }
     var t=document.createElement('span');t.className='meta';
-    if(v.edited&&v.editedBy&&!isDel){var e=document.createElement('i');e.textContent='';t.appendChild(e);}
     t.appendChild(document.createTextNode(hhmm(v.ts)));
-    if(mine&&!isDel){var k=document.createElement('span');k.className='tk'+(seen[v.id]?' s':'');k.textContent=pend[v.id]?'\uD83D\uDD52':((seen[v.id]||dlv[v.id])?'\u2713\u2713':'\u2713');t.appendChild(k);}
+    if(own&&!isDel){var k=document.createElement('span');k.className='tk'+(seen[v.id]?' s':'');k.textContent=pend[v.id]?'\uD83D\uDD52':((seen[v.id]||dlv[v.id])?'\u2713\u2713':'\u2713');t.appendChild(k);}
     el.appendChild(t);
     if(rxs.length&&!isDel){var rx=document.createElement('span');rx.className='rx';if(maskOn)rx.textContent=rxs.join('')+(rxs.length>1?' '+rxs.length:''); else emojiFill(rx,rxs.join('')+(rxs.length>1?' '+rxs.length:''));el.appendChild(rx);}
     if(!maskOn&&!isDel&&!v.img&&!v.audio&&!v.video&&!v.vn)fxApply(el,fxo[v.id]||v.fx);
     if(selMode){ if(sel[v.id])el.classList.add('sel'); el.onclick=function(){selToggle(v.id)}; }
     else if(!isDel){ attachSwipe(el,v); }   /* menu: message ko dabaye rakho (hold) */
     else attachPress(el,v.id);
-    box.appendChild(el); prev=v;
+    box.appendChild(el); prev={ts:v.ts,cid:v.cid,side:side};
   });
   if(atBottom||!keepScroll)box.scrollTop=box.scrollHeight; else box.scrollTop=oldTop;
   shownInit=true; if(typOn)typBubble(true);
@@ -1526,6 +1540,7 @@ function msgMenu(v,rect){
   if(maskOn)return;
   var its=[{row:['👍','❤️','😂','😮','😢','🙏'],f:function(em){setReact(v.id,em)},more:function(){reactPicker(v)}},
     {t:'↩️ Reply',f:function(){setReply(v)}}];
+  if(ls('dc_peerjawab')==='1')its.push({t:'💬 Unki taraf se jawab likho',f:function(){setPeerReply(v)}});
   if(v.stk&&v.img)its.push({t:'⭐ Sticker save karo',f:function(){stkAddOne(v.img)}});
   if(!v.audio&&!v.video&&!v.stk&&!(v.img&&v.text==='📷 Photo'))its.push({t:'📋 Copy',f:function(){try{navigator.clipboard.writeText(v.text)}catch(e){}}});
   if((v.cid===cid||ls('dc_editpeer')==='1')&&!v.audio&&!v.img&&!v.video&&!v.call&&!v.deleted)its.push({t:v.cid===cid?'✏️ Edit':'✏️ Dost ka message edit karo',f:function(){startEdit(v.id)}});
@@ -1658,16 +1673,21 @@ function updIcon(){ var has=$('in').value.trim()||editing; $('send').innerHTML=h
 function sendOrMic(){ if($('in').value.trim()||editing)send(); else startRec(); }
 
 /* ---------- reply / edit bar ---------- */
+var asPeer=0;   /* 1 = agla message dost ki taraf se likha ja raha hai (hamesha 'Edit hua message' label ke saath) */
 function updateBar(){
+  if(editing||ls('dc_peerjawab')!=='1')asPeer=0;
   updIcon();
   var bar=$('bar');
   if(editing){bar.style.display='flex';$('bt').textContent='✏️ Message edit karo';$('bs').textContent=clip(all[editing]&&all[editing].text,80);}
-  else if(replyTo){bar.style.display='flex';$('bt').textContent=replyTo.cid===cid?'Aap':replyTo.name;$('bs').textContent=clip(replyTo.text,80);}
+  else if(replyTo){bar.style.display='flex';$('bt').textContent=asPeer?'💬 Unki taraf se jawab likho':(replyTo.cid===cid?'Aap':replyTo.name);$('bs').textContent=clip(replyTo.text,80);}
+  else if(asPeer){bar.style.display='flex';$('bt').textContent='💬 Unki taraf se message likho';$('bs').textContent='Upar "Edit hua message" likha aayega';}
   else bar.style.display='none';
 }
-function setReply(v){ if(maskOn)return; editing=null; replyTo={id:v.id,cid:v.cid,name:v.name,text:v.text}; updateBar(); $('in').focus(); }
+function setPeerMsg(){ if(maskOn)return; if(editing)cancelBar(); replyTo=null; asPeer=1; updateBar(); $('in').focus(); }
+function setPeerReply(v){ if(maskOn)return; setReply(v); asPeer=1; updateBar(); }
+function setReply(v){ if(maskOn)return; asPeer=0; editing=null; replyTo={id:v.id,cid:v.cid,name:v.name,text:v.text}; updateBar(); $('in').focus(); }
 function startEdit(id){ if(!all[id])return; replyTo=null; editing=id; $('in').value=all[id].text; updateBar(); $('in').focus(); }
-function cancelBar(){ if(editing){ var _r=ls('dc_room'); $('in').value=(_r&&!maskOn&&ls('dc_draft|'+_r))||''; } editing=null; replyTo=null; updateBar(); }
+function cancelBar(){ if(editing){ var _r=ls('dc_room'); $('in').value=(_r&&!maskOn&&ls('dc_draft|'+_r))||''; } editing=null; replyTo=null; asPeer=0; updateBar(); }
 $('barx').onclick=cancelBar;
 
 /* ---------- floating menu ---------- */
@@ -1979,12 +1999,13 @@ function send(){
     if(m&&m.text!==text){ var ed={cid:m.cid,text:text}; if(m.cid!==cid){ ed.by=cid; ed.name=myName; } applyEdit(m,ed); edits[m.id]=ed; pub('edit',{id:m.id,cid:ed.cid,text:text,by:ed.by,name:ed.name}); saveHist(); }
     editing=null; var _r2=ls('dc_room'); $('in').value=(_r2&&!maskOn&&ls('dc_draft|'+_r2))||''; updateBar(); render(true); return;
   }
-  if(window.funLocal&&funLocal(text)){ $('in').value=''; updIcon(); return; }
-  text=funCmd(text);
+  if(!asPeer){ if(window.funLocal&&funLocal(text)){ $('in').value=''; updIcon(); return; }
+  text=funCmd(text); }
   var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:text,ts:Date.now()};
   if(replyTo)msg.reply={id:replyTo.id,cid:replyTo.cid,name:replyTo.name,text:clip(replyTo.text,120)};
+  if(asPeer)msg.as=1;   /* cid asli likhne wale ka hi rehta hai; sirf dikhne ki side badalti hai */
   var _f=fxClean(curFx); if(_f){ msg.fx=_f; if(!fxLock)fxReset(); }
-  $('in').value=''; replyTo=null; updateBar(); lastTyping=0;
+  $('in').value=''; replyTo=null; asPeer=0; updateBar(); lastTyping=0;
   merge([msg]); $('msgs').scrollTop=$('msgs').scrollHeight;
   client.publish(base+'/msg',JSON.stringify(msg),{qos:1}); funReact(text);
   $('in').focus();
@@ -3476,6 +3497,7 @@ function attChoose(){
   b.appendChild(btn('📷 Camera',function(){ camOpen(); }));
   b.appendChild(btn('🖼️ Photo',function(){ pickMark(); $('fi').click(); }));
   b.appendChild(btn('🎥 Video',function(){ pickMark(); $('fv').click(); }));
+  if(ls('dc_peerjawab')==='1'){ b.style.flexWrap='wrap'; var pm=btn('💬 Unki taraf se message',setPeerMsg); pm.style.flexBasis='100%'; b.appendChild(pm); }
   o.onclick=function(e){ if(e.target===o&&o.parentNode)o.parentNode.removeChild(o); };
   o.appendChild(b); document.body.appendChild(o);
 }
@@ -4102,6 +4124,7 @@ body.dark #schB .qk button{background:rgba(255,255,255,.12)}
 #schB .ls .it{display:flex;gap:8px;align-items:center;margin-bottom:8px;font-size:13px}
 #schB .ls .it span{flex:1;overflow-wrap:anywhere}
 #schB .ls .it button{border:0;border-radius:14px;padding:6px 12px;font-size:13px;background:#d93025;color:#fff}
+.m .etag{display:block;font-size:11px;font-style:italic;font-weight:700;opacity:.65;margin:0 0 3px}
 </style>
 <script id="sched-js">
 /* ===== Scheduled send: send button ko dabaye rakho -> waqt chuno -> message us waqt khud chala jayega ===== */

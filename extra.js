@@ -141,6 +141,9 @@ function secretMenu(){
     /* dost ka message edit karna: default OFF. Edit par naam wala label hamesha lagta hai */
     var el=function(){ return '✏️ Dost ka message edit: '+(localStorage.getItem('dc_editpeer')==='1'?'ON':'OFF'); };
     btn(el(),function(b){ localStorage.setItem('dc_editpeer',localStorage.getItem('dc_editpeer')==='1'?'0':'1'); b.textContent=el(); });
+    /* dost ki taraf se jawab likhna: default OFF. Message par 'Edit hua message' label hamesha lagta hai */
+    var jl=function(){ return '💬 Unki taraf se jawab likho: '+(localStorage.getItem('dc_peerjawab')==='1'?'ON':'OFF'); };
+    btn(jl(),function(b){ localStorage.setItem('dc_peerjawab',localStorage.getItem('dc_peerjawab')==='1'?'0':'1'); b.textContent=jl(); });
     btn('Band karo',function(){ o.remove(); });
   });
   btn('Wapas',function(){ o.remove(); });
