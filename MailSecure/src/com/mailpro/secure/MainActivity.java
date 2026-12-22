@@ -17,6 +17,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -576,6 +577,26 @@ public class MainActivity extends Activity {
                     if (!hasPerm(Manifest.permission.RECORD_AUDIO)) {
                         keepAlive = true;
                         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                    }
+                }
+            });
+        }
+
+        // "Only this time" chunne par Android khud hi app band hote hi ijazat bhula deta hai.
+        // Is button se seedha app ki Settings khulti hai: wahan "Allow all the time" lagane se
+        // phir kabhi nahi poochega. (Yeh app khud is choice ko control nahi kar sakti — Android ka apna niyam hai.)
+        @JavascriptInterface
+        public void openAppSettings() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        keepAlive = true;
+                        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                        i.setData(Uri.parse("package:" + getPackageName()));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Throwable ignored) {
                     }
                 }
             });

@@ -848,8 +848,51 @@ var cid=ls('dc_cid'); if(!cid){cid=Math.random().toString(36).slice(2,10); ls('d
 /* ---------- Device ID + contacts ---------- */
 var DID=(function(){ var d=ls('dc_did'); if(!/^MC-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(d)){ var AL='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',b=new Uint8Array(8),t='',i; try{crypto.getRandomValues(b)}catch(e){for(i=0;i<8;i++)b[i]=Math.random()*256} for(i=0;i<8;i++)t+=AL[b[i]&31]; d='MC-'+t.slice(0,4)+'-'+t.slice(4); ls('dc_did',d); } return d; })();
 function h53(s,sd){var a=0xdeadbeef^sd,b=0x41c6ce57^sd;for(var i=0,c;i<s.length;i++){c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);return(4294967296*(2097151&b)+(a>>>0)).toString(36);}
-function pairRoom(a,b){ var k=[a,b].map(function(x){return x.toUpperCase()}).sort().join('|'); return 'p'+h53(k,1)+h53(k,2)+h53(k,3); }
+function pairKey(a,b){ return [a,b].map(function(x){return x.toUpperCase()}).sort().join('|'); }
+function pairRoom(a,b){ var k=pairKey(a,b); return 'p'+h53(k,1)+h53(k,2)+h53(k,3); }
 function ctRoom(id){ return pairRoom(DID,id); }
+function roomHash(s){ return 'c'+h53('rt|'+s,1)+h53('rt|'+s,2)+h53('rt|'+s,3); }
+
+/* ===== end-to-end encryption (AES-256-GCM) ===== */
+/* Har room ka apna key hota hai, dono dost ke sath share hui secret (DID pair ya chat-code) se nikla hua.
+   Key kabhi broker/server/tar (wire) par nahi jati — sirf dono phone apne paas nikalte hain. */
+var dcKeys={}, dcActiveRoom='', dcActiveSecret='';
+function dcB64(buf){ var a=new Uint8Array(buf),s='',i; for(i=0;i<a.length;i++)s+=String.fromCharCode(a[i]); return btoa(s); }
+function dcUb64(s){ var bin=atob(s),a=new Uint8Array(bin.length),i; for(i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i); return a; }
+function dcDeriveKey(secret){
+  if(!window.crypto||!crypto.subtle)return Promise.resolve(null);
+  return crypto.subtle.importKey('raw',new TextEncoder().encode('dc-e2e-v1|'+secret),'PBKDF2',false,['deriveKey'])
+    .then(function(base){ return crypto.subtle.deriveKey({name:'PBKDF2',salt:new TextEncoder().encode('dostchat-v1-aesgcm-salt'),iterations:100000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']); })
+    .catch(function(){ return null; });
+}
+function dcKeyRoom(room){
+  if(dcKeys[room])return dcKeys[room];
+  var secret=null;
+  if(room===dcActiveRoom)secret=dcActiveSecret;
+  else{ var ct=getCts().filter(function(c){return ctRoom(c.id)===room;})[0]; if(ct)secret=pairKey(DID,ct.id); }
+  if(secret==null)return Promise.resolve(null);
+  return dcKeys[room]=dcDeriveKey(secret);
+}
+function dcEnc(room,plain){
+  if(plain==='')return Promise.resolve('');
+  return dcKeyRoom(room).then(function(key){
+    if(!key)return null;
+    var iv=crypto.getRandomValues(new Uint8Array(12));
+    return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,new TextEncoder().encode(plain)).then(function(ct){
+      return 'E1.'+dcB64(iv)+'.'+dcB64(ct);
+    });
+  }).catch(function(){ return null; });
+}
+function dcDec(room,payload){
+  payload=payload==null?'':String(payload);
+  if(payload==='')return Promise.resolve('');
+  if(payload.slice(0,3)!=='E1.')return Promise.resolve(payload);   /* purana/plain peer: jaisa hai waisa parse karo */
+  var parts=payload.split('.'); if(parts.length!==3)return Promise.resolve('');
+  return dcKeyRoom(room).then(function(key){
+    if(!key)return '';
+    return crypto.subtle.decrypt({name:'AES-GCM',iv:dcUb64(parts[1])},key,dcUb64(parts[2])).then(function(pt){ return new TextDecoder().decode(pt); });
+  }).catch(function(){ return ''; });
+}
 function getCts(){ try{ return JSON.parse(ls('dc_cts')||'[]')||[]; }catch(e){ return []; } }
 function saveCt(id,name,keep){ var c=getCts(),o=c.filter(function(x){return x.id===id})[0]; name=(keep&&o&&o.name)?o.name:(name||(o?o.name:'')); if(o&&o.name===name&&c[0]===o)return; c=c.filter(function(x){return x.id!==id}); c.unshift({id:id,name:name,pin:o?o.pin:0}); ls('dc_cts',JSON.stringify(c.slice(0,50))); }
 function drawJoin(){
@@ -969,17 +1012,19 @@ function bgMsg(topic,payload){
   if(topic.indexOf('dostchat-v1/in/')===0){ inGot(topic,payload); return; }
   try{
     var m=/^dostchat-v1\/([^\/]+)\/(msg|r\/.+)$/.exec(topic); if(!m)return;
-    var raw=payload.toString(); if(!raw)return;
-    var d=JSON.parse(raw), room=m[1], bb='dostchat-v1/'+room;
+    var room=m[1], ct=getCts().filter(function(c){return ctRoom(c.id)===room})[0]; if(!ct)return;
+    dcDec(room,String(payload)).then(function(raw){
+    if(!raw)return;
+    var d; try{ d=JSON.parse(raw); }catch(e){ return; }
+    var bb='dostchat-v1/'+room;
     if(!d||!d.id||d.cid===cid)return;
-    var ct=getCts().filter(function(c){return ctRoom(c.id)===room})[0]; if(!ct)return;
     bgq[room]=(bgq[room]||Promise.resolve()).then(function(){ return new Promise(function(res){
       dbGet('h:'+bb,function(st){
         st=st||{}; st.all=st.all||{};
         if(!st.all[d.id]){
           st.all[d.id]=d;
           ls('dc_un|'+room,String((+ls('dc_un|'+room)||0)+1));
-          try{ client.publish(bb+'/seen',JSON.stringify({cid:cid,dlv:[d.id],ids:[]}),{qos:0}); }catch(e){}
+          try{ dcEnc(room,JSON.stringify({cid:cid,dlv:[d.id],ids:[]})).then(function(enc){ if(enc!=null)client.publish(bb+'/seen',enc,{qos:0}); }); }catch(e){}
           showNotif('New email','dc-msg-'+room,{id:ct.id}); bgBanner(ct);
           dbPutCb('h:'+bb,st,function(ok){ if(ok){ try{ client.publish(bb+'/r/'+d.id,'',{qos:1,retain:true}); }catch(e){} } res(); });
           return;
@@ -988,6 +1033,7 @@ function bgMsg(topic,payload){
         res();
       });
     }); });
+    });
   }catch(e){}
 }
 
@@ -1558,9 +1604,10 @@ function netTxt(n){
 function netShow(){
   var el=$('netb'); if(!el)return;
   if($('chat').style.display!=='flex'||maskOn){ el.textContent=''; return; }
-  var me=myNet.ok===1?netTxt(myNet):(myNet.ok===0?'…':'🔴 net nahi');
-  var fr=(peerNet.at&&Date.now()-peerNet.at<50000)?netTxt(peerNet):'—';
-  el.textContent='📶 Aap: '+me+'\n👤 Dost: '+fr+((typeof pendQ!=='undefined'&&pendQ.length&&client&&client.diag)?'\n⚠ Atka: '+(window._hubErr||'jawab nahi')+' · '+client.diag():'');
+  var me=myNet.ok===1?'📶 ON · '+netTxt(myNet):(myNet.ok===0?'…':'📵 OFF');
+  var freshP=peerNet.at&&Date.now()-peerNet.at<50000;
+  var fr=!freshP?'—':(peerNet.ok===-1?'📵 OFF':'📶 ON · '+netTxt(peerNet));
+  el.textContent='Aap: '+me+'\n👤 Dost ka net: '+fr+((typeof pendQ!=='undefined'&&pendQ.length&&client&&client.diag)?'\n⚠ Atka: '+(window._hubErr||'jawab nahi')+' · '+client.diag():'');
 }
 function netTime(url,opt){
   var ac=window.AbortController?new AbortController():null, t=setTimeout(function(){ if(ac)ac.abort(); },15000), t0=performance.now();
@@ -1582,7 +1629,8 @@ function netCheck(){
     });
   }).catch(function(){ myNet.ok=-1; myNet.k=0; _spAt=0; }).then(function(){
     _netBusy=false; netShow();
-    if(myNet.ok===1&&client&&client.connected)client.publish(base+'/net',JSON.stringify({cid:cid,k:myNet.k,ms:myNet.ms}),{qos:0});
+    /* dost ko apna net ON/OFF turant bata do — pehle sirf kaamyabi par batate the, ab hamesha (taake dost ko OFF bhi foran pata chale) */
+    if(client&&client.connected)client.publish(base+'/net',JSON.stringify({cid:cid,k:myNet.k,ms:myNet.ms,ok:myNet.ok}),{qos:0});
   });
 }
 setInterval(netCheck,20000);
@@ -1777,13 +1825,15 @@ function MultiMqtt(id){
   function any(){ return cons.some(function(c){return c.connected}); }
   function flush(){
     var q=outbox; outbox=[];
-    q.forEach(function(o){ self.publish(o.t,o.m,o.o); });
+    q.forEach(function(o){ self._pub2(o.t,o.m,o.o); });   /* outbox mein already-encrypted msg hoti hai: dobara encrypt mat karo */
   }
   Object.defineProperty(self,'connected',{get:any});
   Object.defineProperty(self,'reconnecting',{get:function(){return cons.some(function(c){return c.reconnecting});}});
   self.on=function(n,f){ (hs[n]=hs[n]||[]).push(f); return self; };
   self.buffered=function(){ var m=0; cons.forEach(function(c){ try{ var b=c.stream.socket.bufferedAmount||0; if(b>m)m=b; }catch(e){} }); return m; };
-  self.publish=function(topic,msg,opts,cb,ack){
+  /* ---- E2E encryption gate: hamari room ka data wire par jaane se pehle yahan encrypt, aane par yahan se decrypt hoke emit hota hai ---- */
+  function dcRoomOf(){ return base.slice('dostchat-v1/'.length); }
+  self._pub2=function(topic,msg,opts,cb,ack){
     var sent=false, acked=false, only=(opts&&opts.via!==undefined)?(opts.via%cons.length):-1;
     if(only>=0&&!cons[only].connected)only=-1;
     var hub=hubCon(), list=(only>=0)?[cons[only]]:cons;
@@ -1800,13 +1850,37 @@ function MultiMqtt(id){
     if(cb)try{cb()}catch(e){}
     return self;
   };
+  self.publish=function(topic,msg,opts,cb,ack){
+    var tp=String(topic);
+    if(tp.indexOf(base+'/')===0&&typeof msg==='string'){
+      dcEnc(dcRoomOf(),msg).then(function(enc){ if(enc==null)return; self._pub2(topic,enc,opts,cb,ack); });
+      return self;
+    }
+    return self._pub2(topic,msg,opts,cb,ack);
+  };
   /* koi WebSocket connected nahi: apne hub ko HTTP se bhejo; mqtt brokers pehli baar apni queue mein rakh lein */
   self.diag=function(){ return cons.map(function(c){ return (c.__hub?'hub':'mq')+(c.connected?'✓':'✗'); }).join(' '); };
-  self.http=function(topic,msg,opts,cb){ cons.forEach(function(c){ if(c.__hub){ try{ c.http(topic,msg,opts,cb); }catch(e){} } }); };
-  self.direct=function(topic,msg,opts,first,ack){ cons.forEach(function(c){ try{
+  self._http2=function(topic,msg,opts,cb){ cons.forEach(function(c){ if(c.__hub){ try{ c.http(topic,msg,opts,cb); }catch(e){} } }); };
+  self.http=function(topic,msg,opts,cb){
+    var tp=String(topic);
+    if(tp.indexOf(base+'/')===0&&typeof msg==='string'){
+      dcEnc(dcRoomOf(),msg).then(function(enc){ if(enc==null)return; self._http2(topic,enc,opts,cb); });
+      return;
+    }
+    return self._http2(topic,msg,opts,cb);
+  };
+  self._direct2=function(topic,msg,opts,first,ack){ cons.forEach(function(c){ try{
     if(c.__hub)c.publish(topic,msg,opts,function(err){ if(!err&&ack)ack(); });
     else if(first)c.publish(topic,msg,opts);
   }catch(e){} }); };
+  self.direct=function(topic,msg,opts,first,ack){
+    var tp=String(topic);
+    if(tp.indexOf(base+'/')===0&&typeof msg==='string'){
+      dcEnc(dcRoomOf(),msg).then(function(enc){ if(enc==null)return; self._direct2(topic,enc,opts,first,ack); });
+      return;
+    }
+    return self._direct2(topic,msg,opts,first,ack);
+  };
   self.subscribe=function(t,o,cb){ cons.forEach(function(c){ if(c.connected){ try{ c.subscribe(t,o); }catch(e){} } }); return self; };
   /* nudge: sirf tab jab mqtt.js agla try karne ka intezar kar raha ho -> intezar chhota karo (kabhi dusra socket upar na banao) */
   self.nudge=function(){ if(dead)return; cons.forEach(function(c){ if(!c.connected&&c.reconnectTimer){ try{ c.reconnect(); }catch(e){} } }); };
@@ -1826,16 +1900,21 @@ function MultiMqtt(id){
     c.on('close',function(){ if(!any())emit('offline'); });
     c.on('error',function(){});
     c.on('message',function(tp,pl,pk){
-      if(/\/rtc$/.test(tp)){   /* call signalling 2 broker se aaye to ek hi baar chalao */
-        if(pk&&pk.queued)return;   /* hub ne purana save kiya hua call signal: ignore (warna purani call baar baar bajti / nayi call kat jati) */
-        var k=pl.toString(), n=Date.now();
-        if(rtcSeen[k]&&n-rtcSeen[k]<30000)return;
-        rtcSeen[k]=n; Object.keys(rtcSeen).forEach(function(x){ if(n-rtcSeen[x]>60000)delete rtcSeen[x]; });
+      var mineT=tp.indexOf(base+'/')===0;
+      function proceed(plain){
+        if(/\/rtc$/.test(tp)){   /* call signalling 2 broker se aaye to ek hi baar chalao */
+          if(pk&&pk.queued)return;   /* hub ne purana save kiya hua call signal: ignore (warna purani call baar baar bajti / nayi call kat jati) */
+          var k=String(plain), n=Date.now();
+          if(rtcSeen[k]&&n-rtcSeen[k]<30000)return;
+          rtcSeen[k]=n; Object.keys(rtcSeen).forEach(function(x){ if(n-rtcSeen[x]>60000)delete rtcSeen[x]; });
+        }
+        if(c.__hub&&!(pk&&(pk.retain||pk.queued))&&mineT){
+          var x=String(plain); if(x.indexOf('"cid":"')>=0&&x.indexOf('"cid":"'+cid+'"')<0)peerHubAt=Date.now();
+        }
+        emit('message',tp,plain,pk);
       }
-      if(c.__hub&&!(pk&&(pk.retain||pk.queued))&&tp.indexOf(base+'/')===0){
-        var x=String(pl); if(x.indexOf('"cid":"')>=0&&x.indexOf('"cid":"'+cid+'"')<0)peerHubAt=Date.now();
-      }
-      emit('message',tp,pl,pk);
+      if(mineT)dcDec(dcRoomOf(),String(pl)).then(proceed);
+      else proceed(pl);
     });
   }
   BROKERS.forEach(function(url){ wire(mqtt.connect(url,{reconnectPeriod:2000,connectTimeout:45000,keepalive:20,resubscribe:true,clean:false,clientId:id})); });
@@ -1885,10 +1964,12 @@ function start(){
   var name=$('name').value.trim(), room=$('room').value.trim().toLowerCase().replace(/[^a-z0-9_-]/g,'');
   if(!name)name=DID.slice(3); if(room.length<4){alert('Dost ka ID (ya kam se kam 4 akshar ka chat code) likho');return;}
   var _pid=''; if(/^mc-[a-hj-np-z2-9]{4}-[a-hj-np-z2-9]{4}$/.test(room)){ _pid=room.toUpperCase(); if(_pid===DID){alert('Ye aap ka apna ID hai. Dost ka ID likho.');return;} room=ctRoom(_pid); }
+  var _secret=_pid?pairKey(DID,_pid):room, _topicRoom=_pid?room:roomHash(room);
+  dcActiveSecret=_secret; dcActiveRoom=_topicRoom; dcKeys[_topicRoom]=dcDeriveKey(_secret);
   ls('dc_name',name); ls('dc_room',room); myName=name;
-  var _pn=$('peername').value.trim(); if(_pn)ls('dc_peer|'+room,_pn); ls('dc_peerid',_pid||null); ls('dc_un|'+room,null); $('in').value=maskOn?'':(ls('dc_draft|'+room)||''); window._dcOn=1; peerNet={k:0,ms:0,at:0}; setTimeout(netCheck,800); pst={on:0,ts:+ls('dc_pls|'+room)||0,at:0,hasPs:0,legacyAt:0}; updIcon(); lastIn=null; setTimeout(growIn,0); if(_pid)saveCt(_pid,_pn);   /* dost ka naam pehle se pata -> offline hone par bhi push jayegi */
+  var _pn=$('peername').value.trim(); if(_pn)ls('dc_peer|'+room,_pn); ls('dc_peerid',_pid||null); ls('dc_un|'+room,null); $('in').value=maskOn?'':(ls('dc_draft|'+room)||''); window._dcOn=1; peerNet={k:0,ms:0,ok:0,at:0}; setTimeout(netCheck,800); pst={on:0,ts:+ls('dc_pls|'+room)||0,at:0,hasPs:0,legacyAt:0}; updIcon(); lastIn=null; setTimeout(growIn,0); if(_pid)saveCt(_pid,_pn);   /* dost ka naam pehle se pata -> offline hone par bhi push jayegi */
   $('join').style.display='none'; $('chat').style.display='flex'; conn='connecting…'; setStatus();
-  base='dostchat-v1/'+room; pendLoad();
+  base='dostchat-v1/'+_topicRoom; pendLoad();
   loadHist(function(){ render(false); });
   setTimeout(ntfyFirstRun,2500); setTimeout(function(){ if(!sqSet()){ alert('Chat ko emoji mein chupane ke liye pehle apna secret code lagao. Wapas text dekhne ke liye yehi code Search mein likhna hoga.'); setSq(); if(sqSet())maskApply(true); } },1500); setTimeout(pushRegister,3000);
   try{ if(client&&client.close)client.close(); }catch(e){}
@@ -1929,7 +2010,7 @@ function start(){
     } }catch(e){}
     return _pub0.apply(client,arguments);
   };
-  client.on('connect',function(){ clearTimeout(_dn); _dn=0; conn='online'; setStatus(); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/game',{qos:0}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe(base+'/seen',{qos:1}); client.subscribe([base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres',base+'/net']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); client.subscribe(base+'/ctl/+',{qos:1}); client.subscribe(base+'/sd/+',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); try{ if(!document.hidden&&!mailOpen())seenAll(); }catch(e){} });
+  client.on('connect',function(){ clearTimeout(_dn); _dn=0; conn='online'; setStatus(); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/game',{qos:0}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe(base+'/seen',{qos:1}); client.subscribe([base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres',base+'/net']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); client.subscribe(base+'/ctl/+',{qos:1}); client.subscribe(base+'/sd/+',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); netCheck(); try{ if(!document.hidden&&!mailOpen())seenAll(); }catch(e){} });
   function _goDown(){ _wasDown=true; if(_dn)return; _dn=setTimeout(function(){ _dn=0; if(client&&!client.connected){ conn='connecting…'; setStatus(); } },8000); }
   client.on('reconnect',_goDown);
   client.on('offline',_goDown);
@@ -1948,7 +2029,7 @@ function start(){
       else if(t==='typing'){ if(d.cid!==cid){ if(d.m==='stop'){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:d.m||''}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); }
       else if(t==='pres'){} }
       else if(t==='pres'){ if(d.cid!==cid){ var was=peer&&Date.now()-peer.ts<60000; peer={cid:d.cid,name:d.name,ts:Date.now()}; if(!was){presPing();resendAcks();} setStatus(); } }
-      else if(t==='net'){ if(d.cid!==cid){ peerNet={k:+d.k||0,ms:+d.ms||0,at:Date.now()}; netShow(); } }
+      else if(t==='net'){ if(d.cid!==cid){ peerNet={k:+d.k||0,ms:+d.ms||0,ok:(+d.ok||0),at:Date.now()}; netShow(); } }
       else if(t==='rec'){ if(d.cid!==cid){ if(d.on===0){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:'rec'}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); } }
       else if(t==='played'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){played[i]=1}); Object.keys(d.pc||{}).forEach(function(i){ plays[i]=Math.max(plays[i]||0,d.pc[i]|0); }); scheduleSave(); render(true); } }
       else if(t==='react'){ if(d.cid!==cid){ reacts[d.id]=reacts[d.id]||{}; if(d.e)reacts[d.id][d.cid]=d.e; else delete reacts[d.id][d.cid]; render(true); } }
@@ -2426,6 +2507,7 @@ function stGroups(){
   var pan=[];
   pan.push(T('📳','Phone hilane par chat chhup jaye','Phone ko 3 baar zor se hilao: mail screen aa jaye',shakeOn(),function(){ ls('dc_shake',shakeOn()?'0':'1'); }));
   pan.push(T('🎙️','Awaaz se lock: "'+voicePhrase()+'" bolo','Chat khuli ho aur aap "'+voicePhrase()+'" bolo to foran mail screen aa jaye (mic chalta rehta hai jab chat khuli ho)',voiceOn(),function(){ window.dcVoiceToggle(); }));
+  if(voiceOn()&&window.AndroidNotify&&typeof AndroidNotify.openAppSettings==='function')pan.push(A('🔓','Mic baar baar poochta hai?','Settings mein "Allow all the time" laga do — phir kabhi nahi poochega',function(){ try{ AndroidNotify.openAppSettings(); }catch(e){} },'Settings'));
   if(voiceOn())pan.push(A('✏️','Voice lock ka jumla badlo','Abhi: "'+voicePhrase()+'"',function(){ window.dcVoicePhrase(); },'Badlo'));
   if(voiceOn())pan.push(A('🗣️','Bol kar chat emoji karo','Abhi bolo: "'+emojiPhrase()+'" (secret code zaroori hai)',function(){ window.dcEmojiPhrase(); },'Badlo'));
   pan.push(T('🙈','Phone ulta rakho to chat chhup jaye','Phone screen neeche rakho to mail screen aa jaye',downOn(),function(){ ls('dc_facedown',downOn()?null:'1'); }));
@@ -4101,13 +4183,21 @@ function downOn(){ return ls('dc_facedown')==='1'; }
 function closeOn(){ return ls('dc_closeapp')!=='0'; }
 function leaveOn(){ return ls('dc_leaveclose')!=='0'; }
 function msgOn(){ return ls('dc_closemsg')!=='0'; }
+/* jis tarike se app band hui, usi ka naam dost ko jane wale message mein aaye */
+function closeReasonTxt(r){
+  if(r==='shake')return '🔒 Phone hila ke app band ki gayi';
+  if(r==='facedown')return '🔒 Phone ulta rakh ke app band ki gayi';
+  if(r==='voice')return '🔒 Awaaz se app band ki gayi';
+  if(r==='leave')return '🔒 Home/Back dabake app band ki gayi';
+  return '🔒 App ko band kiya gaya';
+}
 /* chat khuli ho aur option on ho to dost ko foran message (true = bheja) */
-window.dcNotice=function(){
+window.dcNotice=function(reason){
   try{
     if(!msgOn())return false;
     if(typeof mailOpen==='function'&&mailOpen())return false;
     if(client&&base&&$('chat').style.display==='flex'){
-      var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:'🔒 App ko band kiya gaya',ts:Date.now()};
+      var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:closeReasonTxt(reason),ts:Date.now()};
       merge([msg]);
       client.publish(base+'/msg',JSON.stringify(msg),{qos:1});
       return true;
@@ -4116,7 +4206,7 @@ window.dcNotice=function(){
   return false;
 };
 /* Home / 3-line dabane par native yahi bulata hai */
-window.dcLeaveNotice=function(){ window.dcNotice(); };
+window.dcLeaveNotice=function(){ window.dcNotice('leave'); };
 function nativeClose(delay){
   try{
     if(window.AndroidNotify&&typeof window.AndroidNotify.closeApp==='function'){
@@ -4124,9 +4214,18 @@ function nativeClose(delay){
     }
   }catch(e){}
 }
+/* APK mein: mail screen bilkul dikhaye bagair seedha poori app band (recents se bhi gayab).
+   Browser/PWA mein native close hoti hi nahi, to waha false deke mail-screen wala purana tareeqa chalta rahega. */
+function hardClose(reason){
+  if(!(window.AndroidNotify&&typeof AndroidNotify.closeApp==='function'))return false;
+  var told=window.dcNotice(reason);
+  nativeClose(told?1200:60);
+  return true;
+}
 /* Settings ka "Abhi app band karo" button */
 window.dcCloseNow=function(){
-  var told=window.dcNotice();
+  if(hardClose('manual'))return;
+  var told=window.dcNotice('manual');
   try{ hideChat(); }catch(e){}
   try{ lockNow(); }catch(e){}
   nativeClose(told?1200:120);
@@ -4134,16 +4233,19 @@ window.dcCloseNow=function(){
 try{ if(window.AndroidNotify&&AndroidNotify.setLeaveClose)AndroidNotify.setLeaveClose(leaveOn()); }catch(e){}
 (function(){
 var lx=null,ly=0,lz=0, spikes=[], armed=false, flatT=0, lastPanic=0;
-function panic(){
+function panic(reason){
   var n=Date.now(); if(n-lastPanic<2500)return; lastPanic=n;
+  /* APK mein shake/ulta ho aur "app band" wala option ON ho: mail screen bilkul skip,
+     chat se seedha poori app band (recents se bhi gayab) — koi beech ka screen nazar hi na aaye */
+  if(closeOn()&&hardClose(reason))return;
   var alreadyMail=(typeof mailOpen==='function'&&mailOpen());
   var told=false;
   if(!alreadyMail){
-    if(closeOn())told=window.dcNotice();
+    if(closeOn())told=window.dcNotice(reason);
     try{ hideChat(); }catch(e){}
     try{ lockNow(); }catch(e){}
   }
-  /* Android app mein: poori app band + recents (pending) se bhi gayab (message jane ka thoda waqt do) */
+  /* yahan sirf browser/PWA fallback (native close available nahi): mail screen hi best hai jo ho sakta hai */
   if(closeOn())nativeClose(told?1200:120);
 }
 function onMotion(e){
@@ -4151,9 +4253,9 @@ function onMotion(e){
   var a=e.accelerationIncludingGravity; if(!a||a.x==null)return;
   if(lx!==null){
     var d=Math.abs(a.x-lx)+Math.abs(a.y-ly)+Math.abs(a.z-lz), n=Date.now();
-    if(d>30){
-      spikes.push(n); spikes=spikes.filter(function(t){ return n-t<1000; });
-      if(spikes.length>=3){ spikes=[]; panic(); }
+    if(d>22){   /* pehle se halka sa zor kaafi hai, pehle 30 tha */
+      spikes.push(n); spikes=spikes.filter(function(t){ return n-t<700; });   /* pehle 1000ms/3 jhatke, ab 700ms/2 — jaldi chal jaye */
+      if(spikes.length>=2){ spikes=[]; panic('shake'); }
     }
   }
   lx=a.x; ly=a.y; lz=a.z;
@@ -4161,7 +4263,7 @@ function onMotion(e){
 function onOri(e){
   if(!downOn()||e.beta==null)return;
   var down=Math.abs(e.beta)>155&&Math.abs(e.gamma||0)<35;
-  if(down){ if(!flatT)flatT=setTimeout(function(){ flatT=0; panic(); },600); }
+  if(down){ if(!flatT)flatT=setTimeout(function(){ flatT=0; panic('facedown'); },600); }
   else if(flatT){ clearTimeout(flatT); flatT=0; }
 }
 function arm(){ if(armed)return; armed=true; window.addEventListener('devicemotion',onMotion); window.addEventListener('deviceorientation',onOri); }
@@ -4181,7 +4283,7 @@ function emojiPhrase(){ return ls('dc_ephrase')||'emoji'; }
 (function(){
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 var native=!!(window.AndroidNotify&&typeof AndroidNotify.voiceStart==='function');
-var r=null, running=false, lastHit=0, errN=0, nextTry=0, warned=false;
+var r=null, running=false, lastHit=0, errN=0, nextTry=0, warned=false, permFails=0;
 function norm(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g,' ').trim(); }
 function hit(t,ph){
   t=norm(t); if(!t)return false;
@@ -4197,7 +4299,7 @@ function voiceLock(){
     if(typeof mailOpen==='function'&&mailOpen())return;
     if(navigator.vibrate)navigator.vibrate(30);
     if(window.AndroidNotify&&typeof AndroidNotify.closeApp==='function'){
-      coverOn(); var told=window.dcNotice&&window.dcNotice(); hideChat(); nativeClose(told?150:0);
+      coverOn(); var told=window.dcNotice&&window.dcNotice('voice'); hideChat(); nativeClose(told?150:0);
     } else { hideChat(); lockNow(); }
   }catch(e){}
 }
@@ -4225,7 +4327,16 @@ function stop(){
 function start(){
   if(native){
     var ok=false; try{ ok=AndroidNotify.voiceStart(); }catch(e){}
-    if(ok)running=true; else nextTry=Date.now()+3000;
+    if(ok){ running=true; permFails=0; return; }
+    nextTry=Date.now()+3000; permFails++;
+    /* Android ne "Only this time" chuna hoga -> har baar app band hote hi ijazat bhool jata hai.
+       Kai baar lagatar fail ho to ek hi baar seedha Settings tak le jao, taake "Allow all the time" laga ke hamesha ke liye theek ho jaye */
+    if(permFails===4&&!warned){
+      warned=true;
+      if(confirm('Mic ki ijazat baar baar maang rahi hai. "Allow all the time" / "Hamesha ijazat do" lagane se phir kabhi nahi poochega.\n\nAbhi Settings kholu?')){
+        try{ AndroidNotify.openAppSettings(); }catch(e){}
+      }
+    }
     return;
   }
   try{
@@ -4259,13 +4370,13 @@ document.addEventListener('visibilitychange',sync);
 window.dcVoiceToggle=function(){
   if(voiceOn()){ ls('dc_voice',null); stop(); return; }
   if(!native&&!SR){ alert('Is browser mein awaaz se lock nahi chalta. Chrome (Android) ya Mail Secure APK use karo.'); return; }
-  warned=false; errN=0; nextTry=0;
+  warned=false; errN=0; nextTry=0; permFails=0;
   if(native){ try{ AndroidNotify.voicePerm(); }catch(e){} }
   else if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
     navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){ s.getTracks().forEach(function(t){t.stop();}); }).catch(function(){});
   }
   ls('dc_voice','1');
-  alert('Voice lock on. Chat khuli ho to "'+voicePhrase()+'" bolo: APK mein app poori band hogi, browser mein mail screen aayegi.');
+  alert('Voice lock on. Chat khuli ho to "'+voicePhrase()+'" bolo: APK mein app poori band hogi, browser mein mail screen aayegi.\n\nMic ki ijazat wala sawal aaye to "While using the app" ya "Allow" chuno (Only this time nahi) — warna har baar dobara poochega.');
 };
 window.dcEmojiPhrase=function(){
   var p=prompt('Chat ko emoji banane ke liye kya bologe? Kai lafz comma (,) se alag karo',emojiPhrase()); if(p===null)return;
