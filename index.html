@@ -1356,7 +1356,7 @@ function renderNow(keepScroll){
       el.appendChild(b);
     }
     var t=document.createElement('span');t.className='meta';
-    if(v.edited&&v.editedBy&&!isDel){var e=document.createElement('i');e.textContent='✏️';t.appendChild(e);}
+    if(v.edited&&v.editedBy&&!isDel){var e=document.createElement('i');e.textContent='';t.appendChild(e);}
     t.appendChild(document.createTextNode(hhmm(v.ts)));
     if(mine&&!isDel){var k=document.createElement('span');k.className='tk'+(seen[v.id]?' s':'');k.textContent=pend[v.id]?'\uD83D\uDD52':((seen[v.id]||dlv[v.id])?'\u2713\u2713':'\u2713');t.appendChild(k);}
     el.appendChild(t);
