@@ -12,20 +12,7 @@ export default {
     const u = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     if (u.pathname === '/') return new Response('mail-hub ok', { headers: CORS });
-    if (u.pathname === '/turn') {   /* call ke liye Cloudflare TURN (secrets: TURN_KEY_ID, TURN_KEY_TOKEN). Na hon to khali jawab, app purane server se kaam chalati hai */
-      const J = { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' };
-      if (!env.TURN_KEY_ID || !env.TURN_KEY_TOKEN) return new Response('{"iceServers":[]}', { headers: J });
-      try {
-        const r = await fetch('https://rtc.live.cloudflare.com/v1/turn/keys/' + env.TURN_KEY_ID + '/credentials/generate', {
-          method: 'POST',
-          headers: { 'Authorization': 'Bearer ' + env.TURN_KEY_TOKEN, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ttl: 86400 })
-        });
-        const j = await r.json();
-        const ice = Array.isArray(j.iceServers) ? j.iceServers : (j.iceServers ? [j.iceServers] : []);
-        return new Response(JSON.stringify({ iceServers: ice }), { headers: J });
-      } catch (e) { return new Response('{"iceServers":[]}', { headers: J }); }
-    }
+    if (u.pathname === '/speed') return new Response(crypto.getRandomValues(new Uint8Array(60000)), { headers: { ...CORS, 'content-type': 'application/octet-stream', 'cache-control': 'no-store' } });
     const stub = env.HUB.get(env.HUB.idFromName('main'));
     return stub.fetch(req);
   }
@@ -74,6 +61,11 @@ export class Hub {
       this.publish(d.x, d.p == null ? '' : String(d.p), d.q ? 1 : 0, d.r ? 1 : 0);
       return new Response('{"ok":1}', { headers: { ...CORS, 'content-type': 'application/json' } });
     }
+    /* HTTP backup: jahan WebSocket band ho wahan app yahan se message mangwati hai */
+    if (u.pathname === '/poll' && req.method === 'POST') {
+      let d; try { d = JSON.parse(await req.text()); } catch (e) { return new Response('bad json', { status: 400, headers: CORS }); }
+      return new Response(JSON.stringify(this.poll(d || {})), { headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
     if (u.pathname === '/ws') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket chahiye', { status: 426, headers: CORS });
       const pair = new WebSocketPair(), cl = pair[0], sv = pair[1];
@@ -86,6 +78,23 @@ export class Hub {
       return new Response(null, { status: 101, webSocket: cl });
     }
     return new Response('not found', { status: 404, headers: CORS });
+  }
+
+  poll(d) {
+    const id = String(d.id || '').slice(0, 80), now = Date.now(), out = [];
+    if (!id) return { m: out, now };
+    this.socks.delete(id);   /* purana mara hua socket: ab messages inbox mein save hon */
+    if (+d.ak) this.sql.exec('DELETE FROM inbox WHERE client = ? AND seq <= ?', id, +d.ak);
+    let set = this.subs.get(id); if (!set) { set = new Set(); this.subs.set(id, set); }
+    const meta = { ws: { send: s => out.push(JSON.parse(s)) } };
+    (Array.isArray(d.f) ? d.f : []).slice(0, MAX_FILTERS).forEach(f => {
+      if (typeof f !== 'string' || !f || f.length > MAX_TOPIC) return;
+      if (!set.has(f)) { set.add(f); this.sql.exec('INSERT OR IGNORE INTO subs(client, f) VALUES(?, ?)', id, f); }
+      this.sendRetained(meta, f, +d.s || 0);
+    });
+    const rows = this.sql.exec('SELECT seq, topic, p FROM inbox WHERE client = ? ORDER BY seq LIMIT 20', id).toArray();
+    for (const r of rows) out.push({ t: 'm', k: r.topic, p: r.p, s: r.seq });
+    return { m: out, now };
   }
 
   okPub(d) {
@@ -157,11 +166,14 @@ export class Hub {
       for (const f of fs) { if (match(f, topic)) { hit = true; break; } }
       if (!hit) continue;
       const m = this.socks.get(cid);
-      if (m && m.ok) { try { m.ws.send(live); } catch (e) {} }
-      else if (q && !r) {
-        this.sql.exec('INSERT INTO inbox(client, topic, p, ts) VALUES(?, ?, ?, ?)', cid, topic, p, now);
+      /* message/media pehle save, phir bhejo: dost ka net aadha mara ho to bhi gum na ho (ack aane par delete) */
+      const keep = q && !r && /\/(msg|vc)$/.test(topic);
+      let seq = 0;
+      if (q && !r && (keep || !(m && m.ok))) {
+        seq = this.sql.exec('INSERT INTO inbox(client, topic, p, ts) VALUES(?, ?, ?, ?) RETURNING seq', cid, topic, p, now).one().seq;
         if (++this.inN % 100 === 0) this.sql.exec('DELETE FROM inbox WHERE client = ? AND seq NOT IN (SELECT seq FROM inbox WHERE client = ? ORDER BY seq DESC LIMIT ?)', cid, cid, INBOX_CAP);
       }
+      if (m && m.ok && !(keep && m.more)) { try { m.ws.send(keep ? JSON.stringify({ t: 'm', k: topic, p, ts: now, s: seq }) : live); } catch (e) {} }
     }
   }
 }

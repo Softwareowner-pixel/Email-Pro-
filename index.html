@@ -1757,12 +1757,33 @@ function HubCon(base,id){
     self.reconnectTimer=setTimeout(function(){ self.reconnectTimer=null; emit('reconnect'); open(); },Math.min(30000,2000*Math.pow(1.6,fails)));
     fails++;
   }
+  /* HTTP backup: WebSocket band ho to har 3 second baad hub se message mangwao */
+  var polling=false, pollT=0, pollS=0, pollN=0;
+  function startPoll(){ if(dead||polling)return; polling=true; pollS=0; pollN=0; poll(); }
+  function stopPoll(){ polling=false; clearTimeout(pollT); }
+  function poll(){
+    clearTimeout(pollT); if(dead||!polling)return;
+    var ks=Object.keys(subs), since=(ks.length===pollN)?pollS:0;
+    var ac=window.AbortController?new AbortController():null, tm=setTimeout(function(){ if(ac)ac.abort(); },20000);
+    var o={method:'POST',body:JSON.stringify({id:id,f:ks,s:since,ak:maxS})}; if(ac)o.signal=ac.signal;
+    fetch(base.replace(/^ws/,'http')+'/poll',o).then(function(res){ if(!res.ok)throw new Error('http '+res.status); return res.json(); }).then(function(j){
+      clearTimeout(tm); if(dead||!polling)return;
+      pollN=ks.length; pollS=j.now-10000;
+      if(!self.connected){ self.connected=true; self.reconnecting=false; emit('connect'); }
+      (j.m||[]).forEach(function(d){ if(d.s&&d.s>maxS)maxS=d.s; emit('message',d.k,d.p,{retain:!!d.r,queued:!!d.s}); });
+      pollT=setTimeout(poll,3000);
+    }).catch(function(){
+      clearTimeout(tm); if(dead||!polling)return;
+      if(self.connected){ self.connected=false; emit('offline'); }
+      pollT=setTimeout(poll,5000);
+    });
+  }
   function down(w){
     if(ws!==w)return; ws=null; clearInterval(hb); clearTimeout(tOpen); clearTimeout(akT);
-    var was=self.connected; self.connected=false;
+    var was=self.connected&&!polling; if(!polling)self.connected=false;
     try{ w.onopen=w.onmessage=w.onclose=w.onerror=null; w.close(); }catch(e){}
     Object.keys(acks).forEach(function(k){ settle(k,false); });
-    if(dead)return; if(was)emit('close'); later();
+    if(dead)return; if(was)emit('close'); later(); startPoll();
   }
   function open(){
     if(dead)return; clearTimeout(self.reconnectTimer); self.reconnectTimer=null;
@@ -1781,7 +1802,7 @@ function HubCon(base,id){
       else if(d.t==='a'){ settle(d.k,true); }
       else if(d.t==='pong'){ pongOk=true; }
       else if(d.t==='ok'){
-        clearTimeout(tOpen); self.connected=true; self.reconnecting=false; fails=0; pongOk=true;
+        stopPoll(); clearTimeout(tOpen); self.connected=true; self.reconnecting=false; fails=0; pongOk=true;
         clearInterval(hb); hb=setInterval(function(){ if(ws!==w){ clearInterval(hb); return; } var sent=Date.now(); send({t:'ping'}); setTimeout(function(){
           if(ws!==w)return; if(lastRx>=sent){ lastBuf=-1; return; }
           var b=w.bufferedAmount||0; if(b>0&&(lastBuf<0||b<lastBuf)){ lastBuf=b; return; }   /* slow net par upload chal rahi hai: socket mat todo */
@@ -1794,7 +1815,7 @@ function HubCon(base,id){
   }
   self.stream={destroy:function(){ if(ws)down(ws); }, get socket(){ return ws; }};
   self.reconnect=function(){ if(!dead&&self.reconnectTimer)open(); };
-  self.end=function(){ dead=true; clearTimeout(self.reconnectTimer); self.reconnectTimer=null; var w=ws; if(w)down(w); };
+  self.end=function(){ dead=true; stopPoll(); clearTimeout(self.reconnectTimer); self.reconnectTimer=null; var w=ws; if(w)down(w); };
   self.subscribe=function(t,o,cb){
     var arr=(typeof t==='string')?[t]:Array.isArray(t)?t:Object.keys(t||{}), fresh=[];
     arr.forEach(function(f){ if(f&&!subs[f]){ subs[f]=1; fresh.push(f); } });
@@ -1816,6 +1837,7 @@ function HubCon(base,id){
     return self;
   };
   setTimeout(open,0);
+  setTimeout(function(){ if(!self.connected)startPoll(); },6000);
 }
 function MultiMqtt(id){
   var self=this, cons=[], hs={}, outbox=[], rtcSeen={}, dead=false, peerHubAt=0, slowT={};
