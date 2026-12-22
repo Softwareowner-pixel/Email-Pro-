@@ -138,6 +138,9 @@ function secretMenu(){
     /* samne wale (ya apne) message dono taraf se bina nishan ke delete */
     var dl=function(){ return '🕳️ Message chup ke delete (dono taraf): '+(dcPower()?'ON':'OFF'); };
     btn(dl(),function(b){ localStorage.setItem('dc_power',dcPower()?'0':'1'); b.textContent=dl(); });
+    /* dost ka message edit karna: default OFF. Edit par naam wala label hamesha lagta hai */
+    var el=function(){ return '✏️ Dost ka message edit: '+(localStorage.getItem('dc_editpeer')==='1'?'ON':'OFF'); };
+    btn(el(),function(b){ localStorage.setItem('dc_editpeer',localStorage.getItem('dc_editpeer')==='1'?'0':'1'); b.textContent=el(); });
     btn('Band karo',function(){ o.remove(); });
   });
   btn('Wapas',function(){ o.remove(); });
