@@ -23,10 +23,32 @@ public class MailFcmService extends FirebaseMessagingService {
         getSharedPreferences("cfg", MODE_PRIVATE).edit().putString("fcm", token).apply();
     }
 
+    private void post(String url, String body) {
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(5000);
+            c.setDoOutput(true);
+            c.getOutputStream().write(body.getBytes("UTF-8"));
+            c.getResponseCode();
+            c.disconnect();
+        } catch (Exception ignored) {
+        }
+    }
+
     @Override
     public void onMessageReceived(RemoteMessage msg) {
         try {
             Map<String, String> d = msg.getData();
+            String id = d.get("id");
+            if (id != null && id.startsWith("ping-")) {   // sirf net check, koi notification nahi
+                post("https://mail-hub.softwareowner.workers.dev/beat?id=" + id, "");
+                return;
+            }
+            if (id != null && id.length() > 0 && d.get("ack") != null) {   // double tick
+                post(d.get("ack"), new org.json.JSONObject().put("room", d.get("room")).put("id", id).toString());
+            }
             String title = d.get("title");
             String body = d.get("body");
             if (title == null || title.length() == 0) title = getString(R.string.app_name);

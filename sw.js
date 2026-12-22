@@ -1,6 +1,6 @@
 /* Mail - auto update service worker (network-first) */
-var CACHE='mail-v72';
-var CORE=['./','index.html','vault.js','game.js','extra.js','manifest.json','icon-192.png'];
+var CACHE='mail-v76';
+var CORE=['./','index.html','vault.js','game.js','extra.js','cloudbak.js','netpill.js','manifest.json','icon-192.png'];
 var MORE=['game.html','games.html','xo.html','fw.html','vs.html','iq.html','lafz.html','ekline.html'];
 
 self.addEventListener('install',function(e){

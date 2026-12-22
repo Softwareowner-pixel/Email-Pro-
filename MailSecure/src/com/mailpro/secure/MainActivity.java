@@ -18,9 +18,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.provider.Settings;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.RecognitionListener;
+import org.vosk.android.SpeechService;
+import org.vosk.android.StorageService;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
@@ -60,17 +62,14 @@ public class MainActivity extends Activity {
     private boolean leaving = false;
 
     // ---- Voice lock ("mail lock" bolo) ----
-    private SpeechRecognizer speech;
+    private SpeechService speech;
+    private Model voiceModel;
+    private boolean voiceLoading;
+    private String voiceLast = "";
     private boolean voiceWanted = false;
     private boolean mutedNotif = false;
     private boolean mutedSys = false;
     private final Handler voiceH = new Handler();
-    private final Runnable voiceRestart = new Runnable() {
-        @Override
-        public void run() {
-            if (voiceWanted) voiceListen();
-        }
-    };
 
     // Kuch phones par adjustResize kaam nahi karta: keyboard jitni jagah neeche chhor do
     private void keepAboveKeyboard() {
@@ -472,6 +471,12 @@ public class MainActivity extends Activity {
             });
         }
 
+        // Reinstall ke baad bhi same rehne wali phone key (auto backup ke liye)
+        @JavascriptInterface
+        public String deviceKey() {
+            return android.provider.Settings.Secure.getString(getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+        }
+
         // Gallery se photo/video phone mein save
         @JavascriptInterface
         public boolean saveFile(String base64, String name, String mime) {
@@ -546,8 +551,6 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     voiceWanted = true;
-                    muteBeep(true);
-                    voiceH.removeCallbacks(voiceRestart);
                     voiceListen();
                 }
             });
@@ -664,89 +667,51 @@ public class MainActivity extends Activity {
 
     // ---- Voice lock: SpeechRecognizer lagatar sunta hai, "mail lock" milne par JS ko batata hai ----
 
+    // Vosk: offline, mic ek hi baar khulta hai (koi beep nahi, koi volume mute nahi)
     private void voiceListen() {
+        if (!voiceWanted || speech != null || voiceLoading) return;
+        if (voiceModel == null) {
+            voiceLoading = true;
+            StorageService.unpack(this, "model-en", "model",
+                    model -> { voiceLoading = false; voiceModel = model; voiceListen(); },
+                    error -> { voiceLoading = false; voiceWanted = false; });
+            return;
+        }
         try {
-            if (!voiceWanted) return;
-            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-                voiceStopNow();
-                return;
-            }
-            if (speech == null) {
-                speech = SpeechRecognizer.createSpeechRecognizer(this);
-                speech.setRecognitionListener(new RecognitionListener() {
-                    @Override public void onReadyForSpeech(Bundle params) { }
-                    @Override public void onBeginningOfSpeech() { }
-                    @Override public void onRmsChanged(float rmsdB) { }
-                    @Override public void onBufferReceived(byte[] buffer) { }
-                    @Override public void onEndOfSpeech() { }
-                    @Override public void onEvent(int eventType, Bundle params) { }
-
-                    @Override
-                    public void onPartialResults(Bundle partialResults) {
-                        voiceSend(partialResults);
-                    }
-
-                    @Override
-                    public void onResults(Bundle results) {
-                        voiceSend(results);
-                        voiceH.removeCallbacks(voiceRestart);
-                        voiceH.postDelayed(voiceRestart, 30);
-                    }
-
-                    @Override
-                    public void onError(int error) {
-                        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                            voiceStopNow();
-                            return;
-                        }
-                        // khamoshi / koi match nahi: jaldi dobara; busy / network: thoda ruk kar
-                        boolean quiet = error == SpeechRecognizer.ERROR_NO_MATCH
-                                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
-                        voiceH.removeCallbacks(voiceRestart);
-                        voiceH.postDelayed(voiceRestart, quiet ? 30 : 600);
-                    }
-                });
-            }
-            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
-            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
-            i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
-            speech.startListening(i);
+            speech = new SpeechService(new Recognizer(voiceModel, 16000f), 16000f);
+            speech.startListening(new RecognitionListener() {
+                @Override public void onPartialResult(String h) { voiceSend(h, "partial"); }
+                @Override public void onResult(String h) { voiceSend(h, "text"); }
+                @Override public void onFinalResult(String h) { }
+                @Override public void onError(Exception e) { voiceStopNow(); }
+                @Override public void onTimeout() { }
+            });
         } catch (Throwable t) {
-            voiceH.removeCallbacks(voiceRestart);
-            voiceH.postDelayed(voiceRestart, 2000);
+            voiceStopNow();
         }
     }
 
-    private void voiceSend(Bundle b) {
+    private void voiceSend(String json, String field) {
         try {
-            ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-            if (l == null || l.isEmpty() || web == null) return;
-            StringBuilder sb = new StringBuilder();
-            for (String t : l) {
-                if (sb.length() > 0) sb.append(" | ");
-                sb.append(t);
-            }
-            web.evaluateJavascript("window.dcVoiceHeard&&window.dcVoiceHeard("
-                    + JSONObject.quote(sb.toString()) + ")", null);
+            String t = new JSONObject(json).optString(field, "");
+            if (t.isEmpty() || t.equals(voiceLast) || web == null) return;
+            voiceLast = t;
+            web.evaluateJavascript("window.dcVoiceHeard&&window.dcVoiceHeard(" + JSONObject.quote(t) + ")", null);
         } catch (Throwable ignored) {
         }
     }
 
     private void voiceStopNow() {
         voiceWanted = false;
-        voiceH.removeCallbacks(voiceRestart);
+        voiceLast = "";
         if (speech != null) {
             try {
-                speech.cancel();
-                speech.destroy();
+                speech.stop();
+                speech.shutdown();
             } catch (Throwable ignored) {
             }
             speech = null;
         }
-        muteBeep(false);
     }
 
     // Recogniser har baar beep karta hai; sunte waqt sirf system/notification awaaz band (media nahi)

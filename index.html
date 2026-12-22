@@ -838,6 +838,7 @@ body.gl header{background:color-mix(in srgb,var(--g-h,#008069) 94%,transparent)!
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script src="cloudbak.js"></script>
 <script>
 var IC={"send": "<svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 19V6M6.5 11.5L12 6l5.5 5.5\"/></svg>", "mic": "<svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5.5 11.5a6.5 6.5 0 0013 0M12 18v3\"/></svg>", "hour": "<svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9\"/></svg>", "clip": "<svg viewBox=\"0 0 24 24\" width=\"21\" height=\"21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 11.5l-7.6 7.6a4.6 4.6 0 01-6.5-6.5l8-8a3 3 0 014.3 4.3l-8 8a1.4 1.4 0 01-2-2l7.3-7.3\"/></svg>"};
 
@@ -871,7 +872,8 @@ function dcKeyRoom(room){
   if(room===dcActiveRoom)secret=dcActiveSecret;
   else{ var ct=getCts().filter(function(c){return ctRoom(c.id)===room;})[0]; if(ct)secret=pairKey(DID,ct.id); }
   if(secret==null)return Promise.resolve(null);
-  return dcKeys[room]=dcDeriveKey(secret);
+  var x=ls('dc_sec|'+room);   /* dono dost ka apna khufiya lafz: sirf phone mein, server par kabhi nahi */
+  return dcKeys[room]=dcDeriveKey(x?secret+'|'+x:secret);
 }
 function dcEnc(room,plain){
   if(plain==='')return Promise.resolve('');
@@ -886,7 +888,7 @@ function dcEnc(room,plain){
 function dcDec(room,payload){
   payload=payload==null?'':String(payload);
   if(payload==='')return Promise.resolve('');
-  if(payload.slice(0,3)!=='E1.')return Promise.resolve(payload);   /* purana/plain peer: jaisa hai waisa parse karo */
+  if(payload.slice(0,3)!=='E1.')return Promise.resolve(ls('dc_sec|'+room)?'':payload);   /* khufiya chat mein bina encryption wala message radd */   /* purana/plain peer: jaisa hai waisa parse karo */
   var parts=payload.split('.'); if(parts.length!==3)return Promise.resolve('');
   return dcKeyRoom(room).then(function(key){
     if(!key)return '';
@@ -941,6 +943,10 @@ function ctMenu(c){
   var h=document.createElement('div'); h.textContent=c.name||c.id; h.style.cssText='padding:8px 20px;font-weight:700;color:#667781'; b.appendChild(h);
   it('✏️ Naam badlo',function(){ var n=prompt('Naya naam',c.name||''); if(n!==null)ctSet(function(a){ a.forEach(function(x){ if(x.id===c.id)x.name=n.trim(); }); }); });
   it(c.pin?'📌 Pin hatao':'📌 Pin karo',function(){ ctSet(function(a){ a.forEach(function(x){ if(x.id===c.id)x.pin=x.pin?0:1; }); }); });
+  it(ls('dc_sec|'+ctRoom(c.id))?'🔐 Khufiya lafz badlo (laga hua hai)':'🔓 Khufiya lafz lagao',function(){
+    var w=prompt('Kam az kam 12 harf. Dost ke phone mein bilkul yehi likhna hai. Lafz chat mein mat bhejo, mil kar ya call par batao.'); if(w===null)return;
+    w=w.trim(); if(w.length<12){ alert('Kam az kam 12 harf likho'); return; }
+    ls('dc_sec|'+ctRoom(c.id),w); try{ localStorage.removeItem('dc_cbts'); }catch(e){} location.reload(); });
   it('🖼️ Photo lagao',function(){ ctPhoto(c.id); });
   it('🗑️ List se hatao',function(){ if(confirm('Ye dost list se hata dein? Chat ki history phone mein rahegi.'))ctSet(function(a){ return a.filter(function(x){return x.id!==c.id}); }); });
   o.onclick=function(e){ if(e.target===o)document.body.removeChild(o); };
@@ -4419,5 +4425,6 @@ window.dcVoicePhrase=function(){
 <script src="vault.js"></script>
 <script src="game.js"></script>
 <script src="extra.js"></script>
+<script src="netpill.js"></script>
 </body>
 </html>

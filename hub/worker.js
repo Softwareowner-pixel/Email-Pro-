@@ -1,11 +1,11 @@
 /* mail-hub: apna chhota "broker" (Cloudflare Worker + Durable Object).
    - WebSocket /ws : live messages (subscribe / publish / retained)
    - POST /pub     : HTTP se foran bhejna (WebSocket abhi connect na ho tab bhi)
-   - jo dost offline ho uske QoS1 messages 3 din tak save rehte hain, wapas aate hi mil jate hain */
+   - jo dost offline ho uske QoS1 messages 30 din tak save rehte hain, wapas aate hi mil jate hain */
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': '*' };
 const MAX_PAYLOAD = 900000, MAX_TOPIC = 300, MAX_FILTERS = 400;
-const INBOX_TTL = 3 * 86400000, RET_TTL = 30 * 86400000, INBOX_CAP = 1500, BATCH = 400;
+const INBOX_TTL = 30 * 86400000, RET_TTL = 30 * 86400000, INBOX_CAP = 1500, BATCH = 400;
 
 export default {
   async fetch(req, env) {
@@ -79,6 +79,32 @@ export class Hub {
     if (u.pathname === '/poll' && req.method === 'POST') {
       let d; try { d = JSON.parse(await req.text()); } catch (e) { return new Response('bad json', { status: 400, headers: CORS }); }
       return new Response(JSON.stringify(this.poll(d || {})), { headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
+    /* encrypted auto backup: 900KB ke tukron mein */
+    if (u.pathname === '/backup') {
+      const id = u.searchParams.get('id') || '';
+      if (!/^[0-9a-f]{64}$/.test(id)) return new Response('bad', { status: 400, headers: CORS });
+      this.sql.exec('CREATE TABLE IF NOT EXISTS bak(id TEXT, n INTEGER, p BLOB, PRIMARY KEY(id, n))');
+      if (req.method === 'POST') {
+        const b = new Uint8Array(await req.arrayBuffer());
+        if (b.length < 13 || b.length > 20e6) return new Response('size', { status: 413, headers: CORS });
+        this.ctx.storage.transactionSync(() => {
+          this.sql.exec('DELETE FROM bak WHERE id = ?', id);
+          for (let i = 0, n = 0; i < b.length; i += 900000, n++) this.sql.exec('INSERT INTO bak(id, n, p) VALUES(?, ?, ?)', id, n, b.slice(i, i + 900000).buffer);
+        });
+        return new Response('ok', { headers: CORS });
+      }
+      const rows = this.sql.exec('SELECT p FROM bak WHERE id = ? ORDER BY n', id).toArray();
+      if (!rows.length) return new Response(null, { status: 204, headers: CORS });
+      return new Response(new Blob(rows.map(r => r.p)), { headers: { ...CORS, 'cache-control': 'no-store' } });
+    }
+    if (u.pathname === '/beat') {   /* phone zinda hai: sirf yaad-dasht mein, 2 minute */
+      const id = u.searchParams.get('id') || '';
+      if (!/^ping-[a-z0-9]{8,40}$/.test(id)) return new Response('bad', { status: 400, headers: CORS });
+      if (!this.beats) this.beats = new Map();
+      for (const [k, t] of this.beats) if (Date.now() - t > 120000) this.beats.delete(k);
+      if (req.method === 'POST') this.beats.set(id, Date.now());
+      return new Response(this.beats.has(id) ? '1' : '0', { headers: { ...CORS, 'cache-control': 'no-store' } });
     }
     if (u.pathname === '/ws') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket chahiye', { status: 426, headers: CORS });
