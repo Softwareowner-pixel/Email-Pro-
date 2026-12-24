@@ -1596,17 +1596,25 @@ function sendImage(d){
    Har banda apni halat broker par RETAIN karke rakhta hai: {on,ts}. on=1 sirf tab jab app saamne khuli ho (minimize / mail screen par off).
    Samne wala jab bhi connect ho use asli last seen (uska apna waqt) mil jata hai, purane retained messages se "online" nahi banta. */
 var pst={on:0,ts:0,at:0,hasPs:0,legacyAt:0};
+var _psOn=0, _psLeft=0;   /* _psOn: aakhri baar "online" bheja tha; _psLeft: app chhorne ka asli waqt */
 function psPub(off){
-  if(!client||!client.connected||!myName)return;
   var on=(!off&&!document.hidden&&!mailOpen())?1:0;
-  try{ client.publish(base+'/ps/'+DID.toLowerCase(),JSON.stringify({cid:cid,name:myName,on:on,ts:Date.now(),d:DID}),{qos:0,retain:true}); }catch(e){}
+  if(on)_psLeft=0;
+  else { if(!_psOn)return; if(!_psLeft)_psLeft=Date.now(); }   /* band/minimize ke baad last seen aage nahi barhta */
+  if(!client||!client.connected||!myName)return;
+  try{ client.publish(base+'/ps/'+DID.toLowerCase(),JSON.stringify({cid:cid,name:myName,on:on,ts:on?Date.now():_psLeft,d:DID}),{qos:0,retain:true}); _psOn=on; }catch(e){}
 }
 function pstSave(){ var r=ls('dc_room'); if(r&&pst.ts)ls('dc_pls|'+r,String(pst.ts)); }
 function psGot(d,retained){
-  var now=Date.now(), ts=+d.ts||0; pst.hasPs=1;
+  var now=Date.now(), ts=+d.ts||0; pst.hasPs=1; if(!pst.openAt)pst.openAt=now;
   if(ts>pst.ts)pst.ts=ts;
-  if(d.on){ pst.on=1; pst.at=retained?Math.min(ts,now):now; }
-  else{ pst.on=0; pst.at=0; }
+  if(!d.on){ pst.on=0; pst.at=0; }
+  else if(!retained){ pst.on=1; pst.at=now; }   /* sirf taaza (live) signal se "online" */
+  else {
+    /* broker mein save purani halat se "online" nahi; HTTP backup mein heartbeat aage barhe to hi */
+    if(pst.rts&&ts>pst.rts&&now-pst.openAt>10000){ pst.on=1; pst.at=now; }
+    if(ts>(pst.rts||0))pst.rts=ts;
+  }
   pstSave(); setStatus();
 }
 function lsLabel(ts){
@@ -2061,7 +2069,7 @@ function start(){
     } }catch(e){}
     return _pub0.apply(client,arguments);
   };
-  client.on('connect',function(){ clearTimeout(_dn); _dn=0; conn='online'; setStatus(); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/game',{qos:0}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe(base+'/seen',{qos:1}); client.subscribe([base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres',base+'/net']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); client.subscribe(base+'/ctl/+',{qos:1}); client.subscribe(base+'/sd/+',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); netCheck(); try{ if(!document.hidden&&!mailOpen())seenAll(); }catch(e){} });
+  client.on('connect',function(){ clearTimeout(_dn); _dn=0; conn='online'; setStatus(); setTimeout(function(){ if(client&&client.connected&&!document.hidden)client.publish(base+'/pres',JSON.stringify({cid:cid,name:myName,ask:1}),{qos:0}); psPub(); },700); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/game',{qos:0}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe(base+'/seen',{qos:1}); client.subscribe([base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres',base+'/net']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); client.subscribe(base+'/ctl/+',{qos:1}); client.subscribe(base+'/sd/+',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); netCheck(); try{ if(!document.hidden&&!mailOpen())seenAll(); }catch(e){} });
   function _goDown(){ _wasDown=true; if(_dn)return; _dn=setTimeout(function(){ _dn=0; if(client&&!client.connected){ conn='connecting…'; setStatus(); } },8000); }
   client.on('reconnect',_goDown);
   client.on('offline',_goDown);
@@ -2079,7 +2087,7 @@ function start(){
       if(t==='seen'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){seen[i]=1;dlv[i]=1}); (d.dlv||[]).forEach(function(i){dlv[i]=1}); render(true); } }
       else if(t==='typing'){ if(d.cid!==cid){ if(d.m==='stop'){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:d.m||''}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); }
       else if(t==='pres'){} }
-      else if(t==='pres'){ if(d.cid!==cid){ var was=peer&&Date.now()-peer.ts<60000; peer={cid:d.cid,name:d.name,ts:Date.now()}; if(!was){presPing();resendAcks();} setStatus(); } }
+      else if(t==='pres'){ if(d.cid!==cid){ if(d.ask&&!_rt)psPub(); var was=peer&&Date.now()-peer.ts<60000; peer={cid:d.cid,name:d.name,ts:Date.now()}; if(!was){presPing();resendAcks();} setStatus(); } }
       else if(t==='net'){ if(d.cid!==cid){ peerNet={k:+d.k||0,ms:+d.ms||0,ok:(+d.ok||0),at:Date.now()}; netShow(); } }
       else if(t==='rec'){ if(d.cid!==cid){ if(d.on===0){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:'rec'}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); } }
       else if(t==='played'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){played[i]=1}); Object.keys(d.pc||{}).forEach(function(i){ plays[i]=Math.max(plays[i]||0,d.pc[i]|0); }); scheduleSave(); render(true); } }
