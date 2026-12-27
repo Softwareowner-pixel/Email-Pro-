@@ -57,14 +57,26 @@ export class Hub {
       if (!this.subs.has(r.client)) this.subs.set(r.client, new Set());
       this.subs.get(r.client).add(r.f);
     }
-    ctx.storage.getAlarm().then(a => { if (!a) ctx.storage.setAlarm(Date.now() + 86400000); });
+    q('CREATE TABLE IF NOT EXISTS sched(sid TEXT PRIMARY KEY, topic TEXT, p TEXT, r TEXT, at INTEGER)');
+    this.arm();
+  }
+
+  /* alarm agle scheduled message par (ya roz ki safai ke liye) */
+  arm() {
+    const a = this.sql.exec('SELECT MIN(at) AS a FROM sched').toArray()[0].a, day = Date.now() + 86400000;
+    return this.ctx.storage.setAlarm(a == null ? day : Math.min(a, day));
   }
 
   async alarm() {
     const n = Date.now();
+    for (const s of this.sql.exec('SELECT sid, topic, p, r FROM sched WHERE at <= ? ORDER BY at', n).toArray()) {
+      if (s.r) this.publish(s.r, s.p, 1, 1);
+      this.publish(s.topic, s.p, 1, 0);
+      this.sql.exec('DELETE FROM sched WHERE sid = ?', s.sid);
+    }
     this.sql.exec('DELETE FROM inbox WHERE ts < ?', n - INBOX_TTL);
     this.sql.exec('DELETE FROM ret WHERE ts < ?', n - RET_TTL);
-    this.ctx.storage.setAlarm(n + 86400000);
+    await this.arm();
   }
 
   async fetch(req) {
@@ -73,6 +85,20 @@ export class Hub {
       let d; try { d = JSON.parse(await req.text()); } catch (e) { return new Response('bad json', { status: 400, headers: CORS }); }
       if (!this.okPub(d)) return new Response('bad', { status: 400, headers: CORS });
       this.publish(d.x, d.p == null ? '' : String(d.p), d.q ? 1 : 0, d.r ? 1 : 0);
+      return new Response('{"ok":1}', { headers: { ...CORS, 'content-type': 'application/json' } });
+    }
+    /* scheduled message: app band ho tab bhi hub waqt par bhej deta hai */
+    if (u.pathname === '/sched' && req.method === 'POST') {
+      let d; try { d = JSON.parse(await req.text()); } catch (e) { return new Response('bad json', { status: 400, headers: CORS }); }
+      const sid = String(d.sid || '');
+      if (!/^[a-z0-9]{6,40}$/.test(sid)) return new Response('bad', { status: 400, headers: CORS });
+      if (d.del) this.sql.exec('DELETE FROM sched WHERE sid = ?', sid);
+      else {
+        const at = +d.at;
+        if (!this.okPub(d) || !(at > 0 && at < Date.now() + 366 * 86400000) || (d.rx && !this.okPub({ x: d.rx }))) return new Response('bad', { status: 400, headers: CORS });
+        this.sql.exec('INSERT OR REPLACE INTO sched(sid, topic, p, r, at) VALUES(?, ?, ?, ?, ?)', sid, d.x, String(d.p), d.rx || '', at);
+      }
+      await this.arm();
       return new Response('{"ok":1}', { headers: { ...CORS, 'content-type': 'application/json' } });
     }
     /* HTTP backup: jahan WebSocket band ho wahan app yahan se message mangwati hai */
