@@ -685,13 +685,24 @@ body.gl .pill,body.gl #sq,body.gl #menu,body.gl #emp,body.gl #rec,body.gl #bar .
 body.gl header{background:color-mix(in srgb,var(--g-h,#008069) 94%,transparent)!important}
 /* message effects sirf aakhri 4 messages par chalein */
 #msgs>.m:not(:nth-last-child(-n+4)),#msgs>.m:not(:nth-last-child(-n+4)) *,#msgs>.m:not(:nth-last-child(-n+4))::after{animation:none!important}
+#since{font-size:11px;font-weight:700;margin-left:6px;cursor:pointer;white-space:nowrap}
+.hd #ttl{display:inline-block;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.hd small{display:block}
+.m.lif>*:not(.lifc){visibility:hidden}
+.m.lif{position:relative;min-width:170px;min-height:44px}
+.lifc{position:absolute;inset:0;width:100%;border:0;border-radius:inherit;background:linear-gradient(135deg,#ff5c8a,#c2185b);color:#fff;font-weight:700;font-size:14px;z-index:3}
+#petals{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
+#petals b{position:absolute;top:70px;right:18px;font-size:34px;opacity:.6}
+#petals i{position:absolute;top:-30px;font-style:normal;font-size:16px;opacity:.55;animation:petal linear infinite}
+@keyframes petal{to{transform:translate(30px,110vh) rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#petals i{display:none}}
 </style>
 </head>
 <body>
 <header>
   <button id="backb" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
   <div class="av" id="avt">💬</div>
-  <div class="hd"><b id="ttl">Dost Chat</b><small id="st"></small></div>
+  <div class="hd"><b id="ttl">Dost Chat</b><span id="since"></span><small id="st"></small></div>
   <button id="emob" aria-label="Chat emoji karo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.2c.9 1.3 2.1 2 3.5 2s2.6-.7 3.5-2"/><circle cx="9" cy="9.8" r=".6" fill="currentColor"/><circle cx="15" cy="9.8" r=".6" fill="currentColor"/></svg></button>
   <button id="clrb" aria-label="Chat saaf karo"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4l6 6M4 20l5-1 8-8-4-4-8 8z"/></svg></button>
   <button id="acall" aria-label="Voice call"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.6 3.5h2.7l1.4 3.8-1.8 1.3a11 11 0 005.5 5.5l1.3-1.8 3.8 1.4v2.7a2 2 0 01-2.2 2A15.5 15.5 0 014.6 5.7a2 2 0 012-2.2z"/></svg></button>
@@ -1263,9 +1274,24 @@ function setStatus(){
   }
   $('ttl').textContent=(peer&&!maskOn)?peer.name:'Dost Chat'; $('avt').textContent=(peer&&!maskOn)?peer.name.charAt(0).toUpperCase():'💬';
   if(maskOn){st.textContent='';st.className='';}
+  sinceShow();
   netShow();
 }
 setInterval(setStatus,1000);
+/* 💞 saath ke din: naam ke sath, tap karke tareekh lagao */
+function sinceShow(){
+  var e=$('since'), d=ls('dc_since|'+ls('dc_room')), t=d?new Date(d+'T00:00'):null;
+  e.style.display=maskOn?'none':'';
+  e.textContent=t?'💞 '+(Math.max(0,Math.round((new Date().setHours(0,0,0,0)-t)/86400000)))+' din':'💞+';
+}
+$('since').onclick=function(ev){
+  ev.stopPropagation();
+  var o=document.createElement('div'), b=document.createElement('div'); o.className='rpo'; b.className='rpb';
+  b.innerHTML='<div class="rph">💞 Kis din se saath ho?</div><input type="date" style="width:100%;padding:10px;font-size:16px;box-sizing:border-box"><div class="rpm" style="justify-content:flex-end"><button type="button">✓</button></div>';
+  var i=b.querySelector('input'), k='dc_since|'+ls('dc_room'); i.value=ls(k)||''; i.max=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+  b.querySelector('button').onclick=function(){ ls(k,i.value||null); document.body.removeChild(o); sinceShow(); };
+  o.onclick=function(x){ if(x.target===o)document.body.removeChild(o); }; o.appendChild(b); document.body.appendChild(o);
+};
 
 /* ---------- render ---------- */
 var shownIds={}, shownInit=false;
@@ -1376,6 +1402,8 @@ function renderNow(keepScroll){
     el.appendChild(t);
     if(rxs.length&&!isDel){var rx=document.createElement('span');rx.className='rx';if(maskOn)rx.textContent=rxs.join('')+(rxs.length>1?' '+rxs.length:''); else emojiFill(rx,rxs.join('')+(rxs.length>1?' '+rxs.length:''));el.appendChild(rx);}
     if(!maskOn&&!isDel&&!v.img&&!v.audio&&!v.video&&!v.vn)fxApply(el,fxo[v.id]||v.fx);
+    if(!maskOn&&!isDel&&v.fx&&v.fx.l)lifafa(el,v);
+    if(!maskOn&&!isDel&&(v.mc||v.mcr))modCard(el,v);
     if(selMode){ if(sel[v.id])el.classList.add('sel'); el.onclick=function(){selToggle(v.id)}; }
     else if(!isDel){ attachSwipe(el,v); }   /* menu: message ko dabaye rakho (hold) */
     else attachPress(el,v.id);
@@ -2007,6 +2035,7 @@ function send(){
     if(m&&m.text!==text){ var ed={cid:m.cid,text:text}; if(m.cid!==cid){ ed.by=cid; ed.name=myName; } applyEdit(m,ed); edits[m.id]=ed; pub('edit',{id:m.id,cid:ed.cid,text:text,by:ed.by,name:ed.name}); saveHist(); }
     editing=null; var _r2=ls('dc_room'); $('in').value=(_r2&&!maskOn&&ls('dc_draft|'+_r2))||''; updateBar(); render(true); return;
   }
+  if(/^\/moo?d ?ch[ea]c?k$/i.test(text)){ mcSend({text:'💭 Mood check: chand sawalon ke jawab do',mc:1}); $('in').value=''; updIcon(); return; }
   if(!asPeer){ if(window.funLocal&&funLocal(text)){ $('in').value=''; updIcon(); return; }
   text=funCmd(text); }
   var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:text,ts:Date.now()};
@@ -2108,7 +2137,7 @@ function start(){
       else if(t==='msg'){
         if(d.cid!==cid){delete typers[d.cid];peer={cid:d.cid,name:d.name,ts:Date.now()};if(!all[d.id]){pub('seen',{cid:cid,dlv:[d.id],ids:[]});}}
         if(d.cid!==cid&&d.id){ clrQ.push(d.id); }   /* broker se saaf tab hoga jab device par save ho jaye */
-        var _isNew=!all[d.id]; merge([d]); if(d.cid!==cid&&d.id)scheduleSave(); if(_isNew&&d.cid!==cid)notifyMsg(d); if(_isNew&&d.cid!==cid&&!_rt&&!d.img&&!d.audio&&!d.video&&!d.deleted)funReact(d.text); if((d.vn||d.an)&&d.cid!==cid)vidDone(d.id); setStatus();
+        var _isNew=!all[d.id]; merge([d]); if(d.cid!==cid&&d.id)scheduleSave(); if(_isNew&&d.cid!==cid)notifyMsg(d); if(_isNew&&d.cid!==cid&&d.mcr&&!document.hidden&&!maskOn&&!mailOpen())modResult(d); if(_isNew&&d.cid!==cid&&!_rt&&!d.img&&!d.audio&&!d.video&&!d.deleted)funReact(d.text); if((d.vn||d.an)&&d.cid!==cid)vidDone(d.id); setStatus();
         if(d.cid!==cid && !document.hidden){ sendSeen([d.id]); if(!mailOpen())seenAll(); }
       }
     }catch(e){}
@@ -3250,6 +3279,7 @@ stkLoad(function(a){ stkMine=a; });
 /* ---------- THEMES (19) + liquid glass ---------- */
 var TH=[
 ['amoled','AMOLED Black',1,'#000','#000','#161616','#0b5d4b','#eee','#00a884'],
+['romantic','Romantic 💞',1,'#8e1446','linear-gradient(160deg,#2a0a2e,#6d1846,#b83260)','rgba(255,255,255,.14)','#c2185b','#fff0f6','#ff4d88'],
 ['ocean','Ocean',0,'#0277bd','linear-gradient(#e1f5fe,#b3e5fc)','#fff','#81d4fa','#0d1b2a','#0288d1'],
 ['sunset','Sunset',0,'#e65100','linear-gradient(160deg,#ffe0b2,#ffccbc,#f8bbd0)','#fff8f0','#ffcc80','#3e2723','#f4511e'],
 ['forest','Forest',0,'#1b5e20','#e8f5e9','#fff','#a5d6a7','#12261a','#2e7d32'],
@@ -3284,10 +3314,20 @@ function thCSS(t){
 function thApply(){
   var id=ls('dc_th'), t=TH.filter(function(x){return x[0]===id})[0], b=document.body, st=document.getElementById('thm');
   if(!st){ st=document.createElement('style'); st.id='thm'; document.head.appendChild(st); }
-  if(!t){ st.textContent=''; b.removeAttribute('data-th'); b.classList.remove('gl'); return null; }
+  if(!t){ petals(false); st.textContent=''; b.removeAttribute('data-th'); b.classList.remove('gl'); return null; }
+  petals(t[0]==='romantic');
   st.textContent=thCSS(t); b.setAttribute('data-th',t[0]); b.classList.toggle('gl',!!t[9]);
   (t[10]||[]).forEach(function(c,i){ b.style.setProperty('--g'+(i+1),c); });
   return t;
+}
+function petals(on){
+  var w=$('petals');
+  if(!on){ if(w)w.parentNode.removeChild(w); return; }
+  if(w)return;
+  w=document.createElement('div'); w.id='petals';
+  var h='<b>🌙</b>';
+  for(var i=0;i<14;i++)h+='<i style="left:'+(i*7+3)+'%;animation-delay:-'+(Math.random()*9).toFixed(1)+'s;animation-duration:'+(7+Math.random()*5).toFixed(1)+'s">'+(i%3?'🌸':'✨')+'</i>';
+  w.innerHTML=h; $('chat').appendChild(w);
 }
 function thName(){ var t=TH.filter(function(x){return x[0]===ls('dc_th')})[0]; return t?t[1]:'Default (WhatsApp)'; }
 function themePicker(){
@@ -3316,12 +3356,13 @@ var FXP={fire:['🔥'],hearts:['❤️'],stars:['✨'],bolt:['⚡'],ice:['❄️
 var FXTY=[['n','Normal'],['h','HEADLINE'],['b','Bada'],['s','Chota'],['m','Mono'],['i','Italic']];
 var FXC=['#ffcdd2','#ffe0b2','#fff59d','#c8e6c9','#b3e5fc','#d1c4e9','#f8bbd0','#e53935','#fb8c00','#43a047','#1e88e5','#8e24aa','#212121'];
 var curFx={c:'',t:'n',e:'none'}, fxLock=false;
-function fxReset(){ curFx.c='';curFx.t='n';curFx.e='none'; if($('emp').style.display==='block'&&pkTab==='fx')pkRender(); }
+function fxReset(){ curFx.c='';curFx.t='n';curFx.e='none';delete curFx.l; if($('emp').style.display==='block'&&pkTab==='fx')pkRender(); }
 function fxClean(f){
   if(!f||typeof f!=='object')return null;
   var o={c:/^#[0-9a-f]{6}$/i.test(f.c)?f.c:'',t:(f.t&&f.t.length===1&&'nhbsmi'.indexOf(f.t)>=0)?f.t:'n',e:'none'};
   FXL.forEach(function(x){ if(x[0]===f.e)o.e=f.e; });
-  return (o.c||o.t!=='n'||o.e!=='none')?o:null;
+  if(f.l)o.l=1;
+  return (o.c||o.t!=='n'||o.e!=='none'||o.l)?o:null;
 }
 function fxLum(h){ var n=parseInt(h.slice(1),16); return (.299*(n>>16)+.587*(n>>8&255)+.114*(n&255))/255; }
 function fxApply(el,f){
@@ -3336,19 +3377,97 @@ function fxApply(el,f){
   for(var i=0;i<7;i++){ var q=document.createElement('i'); q.textContent=(P[2]&&i%3===2)?P[2]:P[0]; q.style.cssText='--l:'+((i*14+Math.random()*10)|0)+'%;--d:-'+(Math.random()*2.2).toFixed(2)+'s'; w.appendChild(q); }
   el.appendChild(w);
 }
+/* 💭 /modcheck: sawal -> jawab -> bhejne wale ko graph aur pyara sa message */
+var MC_M=[['❤️ Pyar','#e91e63'],['😊 Khushi','#f9a825'],['😔 Udaasi','#1e88e5'],['😤 Gussa','#e53935'],['😴 Thakan','#8e24aa']];
+/* har sawal ke options isi tarteeb mein: pyar, khushi, udaasi, gussa, thakan */
+var MC_Q=[
+ ['Is waqt dil kya keh raha hai?',['Tumhari yaad aa rahi hai','Sab acha lag raha hai','Kuch khali khali sa hai','Mujhe tang mat karo','Bas sona hai']],
+ ['Mera message aaye to?',['Foran khushi hoti hai','Muskura deta/deti hoon','Jawab dene ka dil nahi','Aur gussa aata hai','Baad mein dekhunga/dekhungi']],
+ ['Aaj ka din kaisa raha?',['Tumhe sochte guzra','Bohat acha','Dil bhaari raha','Dimagh kharab raha','Bohat thaka dene wala']],
+ ['Mujh se abhi kya chahiye?',['Dher sara pyar','Hansi mazaq','Tasalli aur saath','Maafi ya wazahat','Thora aaram']],
+ ['Aik emoji chuno',['🥰','😄','🥺','😠','🥱']],
+ ['Agar main samne hota/hoti to?',['Gale lag jata/jati','Ghoomne chalte','Kandhe par sar rakhta/rakhti','Shikayat karta/karti','Chup kar ke let jata/jati']]
+];
+var MC_T=[
+ 'dil mein abhi pyar bhara hua hai. Unhein aap ki yaad aa rahi hai, thora waqt do aur pyar se baat karo. 💕',
+ 'mood bohat acha hai. Ye hansne, mazaq karne aur koi khushi ki baat share karne ka waqt hai. 🌸',
+ 'dil thora udaas lag raha hai. Jaldi mashwara mat do, pehle araam se suno aur batao ke aap saath ho. 🤍',
+ 'thora gussa ya naraazgi hai. Behas mat karo, narmi se poochho ke kis baat ka bura laga, aur ghalti ho to maan lo. 🙏',
+ 'thakan bohat hai. Lambi baat ki zid mat karo, khayal poochho aur aaram karne do. 🌙'
+];
+function mcSend(extra){
+  var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,ts:Date.now()}, k;
+  for(k in extra)msg[k]=extra[k];
+  merge([msg]); $('msgs').scrollTop=$('msgs').scrollHeight; client.publish(base+'/msg',JSON.stringify(msg),{qos:1});
+}
+function mcSheet(title){
+  var o=document.createElement('div'), b=document.createElement('div'); o.className='rpo'; b.className='rpb';
+  b.style.cssText='max-height:80vh;overflow-y:auto';
+  var h=document.createElement('div'); h.className='rph'; h.textContent=title; b.appendChild(h);
+  o.onclick=function(e){ if(e.target===o)document.body.removeChild(o); }; o.appendChild(b); document.body.appendChild(o);
+  return {box:b,close:function(){ if(o.parentNode)o.parentNode.removeChild(o); },add:function(tag,txt,css){ var x=document.createElement(tag); if(txt)x.textContent=txt; if(css)x.style.cssText=css; b.appendChild(x); return x; }};
+}
+function modCard(el,v){
+  if(v.cid===cid)return;
+  var done=v.mc&&Object.keys(all).some(function(i){ var m=all[i]; return m.cid===cid&&m.mcr&&m.mcr.of===v.id; });
+  var b=document.createElement('button'); b.type='button';
+  b.textContent=v.mcr?'📊 Result dekho':(done?'✓ Jawab bhej diya':'💭 Jawab do');
+  b.style.cssText='display:block;margin:6px 0 2px;border:0;border-radius:14px;padding:8px 16px;background:#e91e63;color:#fff;font-weight:700';
+  b.onclick=function(e){ e.stopPropagation(); if(v.mcr)modResult(v); else if(!done)modAsk(v); };
+  el.insertBefore(b,el.querySelector('.meta'));
+}
+function modAsk(v){
+  var s=mcSheet('💭 Mood check'), ans=[], n=0;
+  function step(){
+    while(s.box.children.length>1)s.box.removeChild(s.box.lastChild);
+    s.add('div','Sawal '+(n+1)+'/'+MC_Q.length+' (jawab '+(v.name||'dost')+' ko dikhega)','font-size:12px;opacity:.7');
+    s.add('div',MC_Q[n][0],'font-weight:700;margin:8px 0');
+    MC_Q[n][1].map(function(t,i){ return [t,i]; }).sort(function(){ return Math.random()-.5; }).forEach(function(p){
+      var x=s.add('button',p[0],'display:block;width:100%;padding:11px;margin:5px 0;border:0;border-radius:12px;background:rgba(233,30,99,.15);color:inherit;font-size:15px'); x.type='button';
+      x.onclick=function(){ ans.push(p[1]); if(++n<MC_Q.length)return step(); s.close(); mcSend({text:'💭 Mood check ka jawab',mcr:{of:v.id,a:ans}}); if(window.ftoast)ftoast('💌 Jawab bhej diya',2000); };
+    });
+  }
+  step();
+}
+function modResult(v){
+  var a=(v.mcr&&v.mcr.a)||[], c=[0,0,0,0,0];
+  a.forEach(function(i){ if(c[i]!=null)c[i]++; });
+  if(!a.length)return;
+  /* barabari ho to jise zyada khayal chahiye woh pehle: gussa, udaasi, thakan */
+  var ord=[3,2,4,0,1].sort(function(x,y){ return c[y]-c[x]; }), top=ord[0], sec=ord[1], name=v.name||'Dost';
+  var s=mcSheet('📊 '+name+' ka mood');
+  MC_M.forEach(function(m,i){
+    var p=Math.round(c[i]*100/a.length);
+    s.add('div',m[0]+'  '+p+'%','font-size:14px;margin-top:8px');
+    s.add('div','','height:10px;border-radius:6px;background:rgba(127,127,127,.25)').appendChild(document.createElement('div')).style.cssText='height:100%;border-radius:6px;width:'+p+'%;background:'+m[1];
+  });
+  s.add('div','💌 '+name+' ke '+MC_T[top]+(c[sec]?' Saath mein thora '+MC_M[sec][0]+' bhi hai.':''),'margin-top:14px;line-height:1.6;font-size:15px');
+  s.add('div','Ye bas jawabon se andaza hai, pyar se pooch bhi lena.','margin-top:8px;font-size:12px;opacity:.7');
+}
+/* 💌 lifafa: samne wale ko band lifafa, tap karne par khulta hai */
+function lifOpened(){ try{ return JSON.parse(ls('dc_lif')||'[]')||[]; }catch(e){ return []; } }
+function lifafa(el,v){
+  if(v.cid===cid||lifOpened().indexOf(v.id)>=0){ var t=el.querySelector('.meta'); if(t)t.insertBefore(document.createTextNode('💌 '),t.firstChild); return; }
+  el.classList.add('lif');
+  var b=document.createElement('button'); b.type='button'; b.className='lifc'; b.textContent='💌 Tap karke kholo';
+  b.onclick=function(e){ e.stopPropagation(); var a=lifOpened(); a.push(v.id); ls('dc_lif',JSON.stringify(a.slice(-500))); el.classList.remove('lif'); el.removeChild(b); fxRain('❤️','💖'); };
+  el.appendChild(b);
+}
 function fxBuild(box,cur,txt,done){
   box.textContent='';
   var w=document.createElement('div'); w.className='fx-wrap'; box.appendChild(w);
   var pv=document.createElement('div'); pv.className='fx-pv'; w.appendChild(pv);
   function prev(){
     pv.textContent=''; var m=document.createElement('div'); m.className='m me'; var s=document.createElement('span'); s.className='tx';
-    s.textContent=clip(txt||$('in').value.trim()||'Aisa dikhega 🙂',80); m.appendChild(s); fxApply(m,cur); pv.appendChild(m);
+    s.textContent=clip(txt||$('in').value.trim()||'Aisa dikhega 🙂',80); if(cur.l)s.textContent='💌 '+s.textContent;
+    m.appendChild(s); fxApply(m,cur); pv.appendChild(m);
   }
   function row(t){ var h=document.createElement('h6'); h.textContent=t; w.appendChild(h); var r=document.createElement('div'); r.className='fx-r'; w.appendChild(r); return r; }
   function pick(r,b,k,v){ b.onclick=function(){ cur[k]=v; Array.prototype.forEach.call(k==='e'?w.querySelectorAll('.ef b'):r.children,function(x){x.classList.remove('on')}); b.classList.add('on'); prev(); done(cur); }; if(cur[k]===v)b.classList.add('on'); r.appendChild(b); }
   var r1=row('🎨 Message ka rang'), a=document.createElement('b'); a.textContent='Auto'; pick(r1,a,'c','');
   FXC.forEach(function(c){ var b=document.createElement('b'); b.className='sw'; b.style.background=c; pick(r1,b,'c',c); });
   var ci=document.createElement('input'); ci.type='color'; ci.value=cur.c||'#ff9800'; ci.oninput=function(){ cur.c=ci.value; Array.prototype.forEach.call(r1.children,function(x){x.classList.remove('on')}); prev(); done(cur); }; r1.appendChild(ci);
+  if(done.lock){ var lf=document.createElement('b'); lf.textContent='💌 Lifafa'; if(cur.l)lf.classList.add('on'); lf.onclick=function(){ if(cur.l)delete cur.l; else cur.l=1; lf.classList.toggle('on',!!cur.l); prev(); done(cur); }; r1.appendChild(lf); }
   var r2=row('🔤 Text type'); FXTY.forEach(function(t){ var b=document.createElement('b'); b.textContent=t[1]; pick(r2,b,'t',t[0]); });
   FXG.forEach(function(g){ var r3=row(g[0]); r3.classList.add('ef'); g[1].forEach(function(t){ var b=document.createElement('b'); b.textContent=t[1]; pick(r3,b,'e',t[0]); }); });
   var hh=document.createElement('h6'); hh.textContent='💬 Funny commands (message mein likho): /joke  /roast  /mock  /shout  /uwu  /flip  /shrug  /tableflip  /lenny'; w.appendChild(hh);
