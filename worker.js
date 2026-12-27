@@ -1,11 +1,11 @@
 /* mail-hub: apna chhota "broker" (Cloudflare Worker + Durable Object).
    - WebSocket /ws : live messages (subscribe / publish / retained)
    - POST /pub     : HTTP se foran bhejna (WebSocket abhi connect na ho tab bhi)
-   - jo dost offline ho uske QoS1 messages 3 din tak save rehte hain, wapas aate hi mil jate hain */
+   - jo dost offline ho uske QoS1 messages 30 din tak save rehte hain, wapas aate hi mil jate hain */
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': '*' };
 const MAX_PAYLOAD = 900000, MAX_TOPIC = 300, MAX_FILTERS = 400;
-const INBOX_TTL = 3 * 86400000, RET_TTL = 30 * 86400000, INBOX_CAP = 1500, BATCH = 400;
+const INBOX_TTL = 30 * 86400000, RET_TTL = 30 * 86400000, INBOX_CAP = 1500, BATCH = 400;
 
 export default {
   async fetch(req, env) {
@@ -13,6 +13,20 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     if (u.pathname === '/') return new Response('mail-hub ok', { headers: CORS });
     if (u.pathname === '/speed') return new Response(crypto.getRandomValues(new Uint8Array(60000)), { headers: { ...CORS, 'content-type': 'application/octet-stream', 'cache-control': 'no-store' } });
+    if (u.pathname === '/turn') {   /* call ke liye Cloudflare TURN (secrets: TURN_KEY_ID, TURN_KEY_TOKEN). Na hon to khali jawab, app purane server se kaam chalati hai */
+      const J = { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' };
+      if (!env.TURN_KEY_ID || !env.TURN_KEY_TOKEN) return new Response('{"iceServers":[]}', { headers: J });
+      try {
+        const r = await fetch('https://rtc.live.cloudflare.com/v1/turn/keys/' + env.TURN_KEY_ID + '/credentials/generate', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + env.TURN_KEY_TOKEN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ttl: 86400 })
+        });
+        const j = await r.json();
+        const ice = Array.isArray(j.iceServers) ? j.iceServers : (j.iceServers ? [j.iceServers] : []);
+        return new Response(JSON.stringify({ iceServers: ice }), { headers: J });
+      } catch (e) { return new Response('{"iceServers":[]}', { headers: J }); }
+    }
     const stub = env.HUB.get(env.HUB.idFromName('main'));
     return stub.fetch(req);
   }
@@ -43,14 +57,26 @@ export class Hub {
       if (!this.subs.has(r.client)) this.subs.set(r.client, new Set());
       this.subs.get(r.client).add(r.f);
     }
-    ctx.storage.getAlarm().then(a => { if (!a) ctx.storage.setAlarm(Date.now() + 86400000); });
+    q('CREATE TABLE IF NOT EXISTS sched(sid TEXT PRIMARY KEY, topic TEXT, p TEXT, r TEXT, at INTEGER)');
+    this.arm();
+  }
+
+  /* alarm agle scheduled message par (ya roz ki safai ke liye) */
+  arm() {
+    const a = this.sql.exec('SELECT MIN(at) AS a FROM sched').toArray()[0].a, day = Date.now() + 86400000;
+    return this.ctx.storage.setAlarm(a == null ? day : Math.min(a, day));
   }
 
   async alarm() {
     const n = Date.now();
+    for (const s of this.sql.exec('SELECT sid, topic, p, r FROM sched WHERE at <= ? ORDER BY at', n).toArray()) {
+      if (s.r) this.publish(s.r, s.p, 1, 1);
+      this.publish(s.topic, s.p, 1, 0);
+      this.sql.exec('DELETE FROM sched WHERE sid = ?', s.sid);
+    }
     this.sql.exec('DELETE FROM inbox WHERE ts < ?', n - INBOX_TTL);
     this.sql.exec('DELETE FROM ret WHERE ts < ?', n - RET_TTL);
-    this.ctx.storage.setAlarm(n + 86400000);
+    await this.arm();
   }
 
   async fetch(req) {
@@ -61,10 +87,50 @@ export class Hub {
       this.publish(d.x, d.p == null ? '' : String(d.p), d.q ? 1 : 0, d.r ? 1 : 0);
       return new Response('{"ok":1}', { headers: { ...CORS, 'content-type': 'application/json' } });
     }
+    /* scheduled message: app band ho tab bhi hub waqt par bhej deta hai */
+    if (u.pathname === '/sched' && req.method === 'POST') {
+      let d; try { d = JSON.parse(await req.text()); } catch (e) { return new Response('bad json', { status: 400, headers: CORS }); }
+      const sid = String(d.sid || '');
+      if (!/^[a-z0-9]{6,40}$/.test(sid)) return new Response('bad', { status: 400, headers: CORS });
+      if (d.del) this.sql.exec('DELETE FROM sched WHERE sid = ?', sid);
+      else {
+        const at = +d.at;
+        if (!this.okPub(d) || !(at > 0 && at < Date.now() + 366 * 86400000) || (d.rx && !this.okPub({ x: d.rx }))) return new Response('bad', { status: 400, headers: CORS });
+        this.sql.exec('INSERT OR REPLACE INTO sched(sid, topic, p, r, at) VALUES(?, ?, ?, ?, ?)', sid, d.x, String(d.p), d.rx || '', at);
+      }
+      await this.arm();
+      return new Response('{"ok":1}', { headers: { ...CORS, 'content-type': 'application/json' } });
+    }
     /* HTTP backup: jahan WebSocket band ho wahan app yahan se message mangwati hai */
     if (u.pathname === '/poll' && req.method === 'POST') {
       let d; try { d = JSON.parse(await req.text()); } catch (e) { return new Response('bad json', { status: 400, headers: CORS }); }
       return new Response(JSON.stringify(this.poll(d || {})), { headers: { ...CORS, 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    }
+    /* encrypted auto backup: 900KB ke tukron mein */
+    if (u.pathname === '/backup') {
+      const id = u.searchParams.get('id') || '';
+      if (!/^[0-9a-f]{64}$/.test(id)) return new Response('bad', { status: 400, headers: CORS });
+      this.sql.exec('CREATE TABLE IF NOT EXISTS bak(id TEXT, n INTEGER, p BLOB, PRIMARY KEY(id, n))');
+      if (req.method === 'POST') {
+        const b = new Uint8Array(await req.arrayBuffer());
+        if (b.length < 13 || b.length > 20e6) return new Response('size', { status: 413, headers: CORS });
+        this.ctx.storage.transactionSync(() => {
+          this.sql.exec('DELETE FROM bak WHERE id = ?', id);
+          for (let i = 0, n = 0; i < b.length; i += 900000, n++) this.sql.exec('INSERT INTO bak(id, n, p) VALUES(?, ?, ?)', id, n, b.slice(i, i + 900000).buffer);
+        });
+        return new Response('ok', { headers: CORS });
+      }
+      const rows = this.sql.exec('SELECT p FROM bak WHERE id = ? ORDER BY n', id).toArray();
+      if (!rows.length) return new Response(null, { status: 204, headers: CORS });
+      return new Response(new Blob(rows.map(r => r.p)), { headers: { ...CORS, 'cache-control': 'no-store' } });
+    }
+    if (u.pathname === '/beat') {   /* phone zinda hai: sirf yaad-dasht mein, 2 minute */
+      const id = u.searchParams.get('id') || '';
+      if (!/^ping-[a-z0-9]{8,40}$/.test(id)) return new Response('bad', { status: 400, headers: CORS });
+      if (!this.beats) this.beats = new Map();
+      for (const [k, t] of this.beats) if (Date.now() - t > 120000) this.beats.delete(k);
+      if (req.method === 'POST') this.beats.set(id, Date.now());
+      return new Response(this.beats.has(id) ? '1' : '0', { headers: { ...CORS, 'cache-control': 'no-store' } });
     }
     if (u.pathname === '/ws') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket chahiye', { status: 426, headers: CORS });
