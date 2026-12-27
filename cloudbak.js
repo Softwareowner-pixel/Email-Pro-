@@ -22,7 +22,7 @@
     q.onsuccess=function(){ var c=q.result; if(!c)return ok(out); if(String(c.key).indexOf('h:')===0)out[c.key]=c.value; c.continue(); }; q.onerror=no; }); }
   function writeHist(d,hist){ return new Promise(function(ok,no){ var tx=d.transaction('kv','readwrite'), os=tx.objectStore('kv');
     Object.keys(hist).forEach(function(k){ var q=os.get(k); q.onsuccess=function(){ var now=q.result, v=hist[k];
-      if(now&&now.all)Object.keys(now.all).forEach(function(i){ v.all[i]=now.all[i]; });
+      if(now&&now.all&&v.all)Object.keys(now.all).forEach(function(i){ v.all[i]=now.all[i]; });
       os.put(v,k); }; });
     tx.oncomplete=ok; tx.onerror=tx.onabort=no; }); }
   function upload(){
