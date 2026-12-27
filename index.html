@@ -688,9 +688,17 @@ body.gl header{background:color-mix(in srgb,var(--g-h,#008069) 94%,transparent)!
 #since{font-size:11px;font-weight:700;margin-left:6px;cursor:pointer;white-space:nowrap}
 .hd #ttl{display:inline-block;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .hd small{display:block}
-.m.lif>*:not(.lifc){visibility:hidden}
-.m.lif{position:relative;min-width:170px;min-height:44px}
-.lifc{position:absolute;inset:0;width:100%;border:0;border-radius:inherit;background:linear-gradient(135deg,#ff5c8a,#c2185b);color:#fff;font-weight:700;font-size:14px;z-index:3}
+/* band lifafa: message chahe kitna bara ho, sirf chhota lifafa dikhe */
+body .m.lif>*:not(.lifc){display:none!important}
+body .m.lif{width:190px;min-height:0;padding:4px!important;animation:none!important}
+body .m.lif::after{display:none!important}
+.lifc{display:block;width:100%;height:96px;border:0;border-radius:12px;background:linear-gradient(135deg,#ff5c8a,#c2185b);color:#fff;font-weight:700;font-size:13px}
+.lifc b{display:block;font-size:42px;line-height:1.3;animation:lifbeat 1.4s ease-in-out infinite}
+.lifc.go b{animation:lifgo .5s forwards}
+body .m.lifopen>*{animation:lifin .9s ease-out both!important}
+@keyframes lifbeat{50%{transform:scale(1.15)}}
+@keyframes lifgo{to{transform:scale(1.9) rotate(-12deg);opacity:0}}
+@keyframes lifin{from{opacity:0;transform:translateY(14px) scale(.9);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
 #petals{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
 #petals b{position:absolute;top:70px;right:18px;font-size:34px;opacity:.6}
 #petals i{position:absolute;top:-30px;font-style:normal;font-size:16px;opacity:.55;animation:petal linear infinite}
@@ -3449,8 +3457,12 @@ function lifOpened(){ try{ return JSON.parse(ls('dc_lif')||'[]')||[]; }catch(e){
 function lifafa(el,v){
   if(v.cid===cid||lifOpened().indexOf(v.id)>=0){ var t=el.querySelector('.meta'); if(t)t.insertBefore(document.createTextNode('💌 '),t.firstChild); return; }
   el.classList.add('lif');
-  var b=document.createElement('button'); b.type='button'; b.className='lifc'; b.textContent='💌 Tap karke kholo';
-  b.onclick=function(e){ e.stopPropagation(); var a=lifOpened(); a.push(v.id); ls('dc_lif',JSON.stringify(a.slice(-500))); el.classList.remove('lif'); el.removeChild(b); fxRain('❤️','💖'); };
+  var b=document.createElement('button'); b.type='button'; b.className='lifc'; b.innerHTML='<b>💌</b>Tap karke kholo';
+  b.onclick=function(e){
+    e.stopPropagation(); if(b.disabled)return; b.disabled=true; b.classList.add('go'); fxRain('❤️','💖');
+    var a=lifOpened(); a.push(v.id); ls('dc_lif',JSON.stringify(a.slice(-500)));
+    setTimeout(function(){ el.classList.remove('lif'); if(b.parentNode===el)el.removeChild(b); el.classList.add('lifopen'); setTimeout(function(){ el.classList.remove('lifopen'); },1000); },500);
+  };
   el.appendChild(b);
 }
 function fxBuild(box,cur,txt,done){
@@ -4301,7 +4313,10 @@ function chip(n){
   var show=n&&$('chat').style.display==='flex'&&!(typeof mailOpen==='function'&&mailOpen());
   c.style.display=show?'block':'none'; c.textContent='⏰ '+n+' pending';
 }
-setInterval(function(){ var list=window._dcOn?load():[]; chip(list.length); if(window._dcOn&&base)list.forEach(upload); },1000);
+setInterval(function(){ var list=window._dcOn?load():[]; chip(list.length);
+  /* update se pehle wale schedule bhi server par bhejo */
+  if(window._dcOn&&list.some(function(it){ return !it.msg; })){ list.forEach(function(it){ if(!it.msg){ it.msg={id:it.id,cid:cid,name:myName,text:it.text,ts:it.at}; if(it.reply)it.msg.reply=it.reply; } }); save(list); }
+  if(window._dcOn&&base)list.forEach(upload); },1000);
 function cancel(it){
   var drop=function(){ save(load().filter(function(z){ return z.id!==it.id; })); open(); };
   hubPost({sid:it.id,del:1}).then(drop).catch(function(){
@@ -4369,7 +4384,7 @@ function open(){
     ls2.appendChild(el('h3',null,'Scheduled messages ('+list.length+')'));
     list.sort(function(a,b2){ return a.at-b2.at; }).forEach(function(it){
       var r=el('div','it'); ls2.appendChild(r);
-      r.appendChild(el('span',null,fmt(it.at)+' - '+clipT(it.text,50)));
+      r.appendChild(el('span',null,fmt(it.at)+' - '+clipT(it.text,50)+(it.srv?' ✅ Server par (app band ho to bhi jayega)':' ⚠️ Sirf phone par (app kholni paregi)')));
       var x=el('button',null,'Hatao'); x.type='button';
       x.onclick=function(){ cancel(it); };
       r.appendChild(x);
