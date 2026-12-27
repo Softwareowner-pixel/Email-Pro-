@@ -2084,7 +2084,7 @@ function start(){
       if(t.indexOf('ctl/')===0){ if(d.cid!==cid&&window.dcCtl)dcCtl(d); return; }
       if(t.indexOf('sd/')===0){ if(d.cid!==cid&&window.dcGone)dcGone(d.id,true); return; }
       if(d.cid!==cid&&!pst.hasPs&&!_rt&&(t==='pres'||t==='typing'||t==='msg')){ pst.legacyAt=Date.now(); pst.ts=pst.legacyAt; pstSave(); }
-      if(t==='seen'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){seen[i]=1;dlv[i]=1}); (d.dlv||[]).forEach(function(i){dlv[i]=1}); render(true); } }
+      if(t==='seen'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){seen[i]=1;dlv[i]=1}); (d.dlv||[]).forEach(function(i){dlv[i]=1}); (d.ids||[]).concat(d.dlv||[]).forEach(function(i){ pendAck(i); });   /* dost ko mil gaya: clock hatao */ render(true); } }
       else if(t==='typing'){ if(d.cid!==cid){ if(d.m==='stop'){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:d.m||''}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); }
       else if(t==='pres'){} }
       else if(t==='pres'){ if(d.cid!==cid){ if(d.ask&&!_rt)psPub(); var was=peer&&Date.now()-peer.ts<60000; peer={cid:d.cid,name:d.name,ts:Date.now()}; if(!was){presPing();resendAcks();} setStatus(); } }
@@ -2904,7 +2904,7 @@ var ackBusy=0;
 function ackPoll(){
   if(!FCM_URL||!client||ackBusy||document.hidden)return;
   var rm=ls('dc_room'); if(!rm)return;
-  var now=Date.now(), ids=Object.keys(all).filter(function(i){ var m=all[i]; return m&&m.cid===cid&&!m.deleted&&!dlv[i]&&!pend[i]&&now-m.ts<86400000; }).sort(function(a,b){return all[b].ts-all[a].ts}).slice(0,20);
+  var now=Date.now(), ids=Object.keys(all).filter(function(i){ var m=all[i]; return m&&m.cid===cid&&!m.deleted&&!dlv[i]&&!pend[i]&&now-m.ts<30*86400000; }).sort(function(a,b){return all[b].ts-all[a].ts}).slice(0,20);
   if(!ids.length)return;
   ackBusy=1;
   fetch(FCM_URL+'/acks',{method:'POST',body:JSON.stringify({room:rm,ids:ids})}).then(function(r){ return r.json(); }).then(function(j){
@@ -2913,7 +2913,7 @@ function ackPoll(){
     if(ch)render(true);
   }).catch(function(){ ackBusy=0; });
 }
-setInterval(ackPoll,10000); document.addEventListener('visibilitychange',function(){ if(!document.hidden)ackPoll(); });
+setInterval(ackPoll,30000); document.addEventListener('visibilitychange',function(){ if(!document.hidden)ackPoll(); });
 function pushSend(pn,id){
   if(FCM_URL&&pn){ try{ fetch(FCM_URL+'/notify',{method:'POST',body:JSON.stringify({room:ls('dc_room'),to:String(pn).trim().toLowerCase(),id:id||''}),keepalive:true}).catch(function(){}); }catch(e){} }
   if(!PUSH_URL||!pn)return;
