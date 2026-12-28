@@ -1488,7 +1488,7 @@ function renderNow(keepScroll){
     if(!shownIds[v.id]){ shownIds[v.id]=1; if(shownInit&&Date.now()-v.ts<20000)el.classList.add('pop'); }
     if(!mine && !v.as && (!prev||prev.side!==side)){var n=document.createElement('span');n.className='n';n.textContent=maskOn?maskText(v.name,sd):v.name;el.appendChild(n);}
     if(!isDel&&!maskOn&&(v.as||(v.edited&&v.editedBy))){
-      var who=v.editedBy?(v.editedBy===cid?'Aap':(v.editedName||'Dost')):(own?'':v.name);
+      var who=v.editedBy?(v.editedBy===cid?:(v.editedName||)):(own?'':v.name);
       var tg=document.createElement('span');tg.className='etag';tg.textContent=' · '+who+(v.editedBy?' ':' ');el.appendChild(tg);
     }
     if(v.reply && !isDel){
