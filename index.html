@@ -958,7 +958,19 @@ var V=(function(){
     };
     document.body.appendChild(o); a.focus();
   }
-  return {on:on,locked:locked,seal:seal,open:open,sealS:sealS,openS:openS,gate:gate,keep:keep,SKEY:SKEY};
+  /* PIN badlo: chat ki asli key wahi rehti hai, sirf naye PIN se dobara band hoti hai */
+  function change(oldPin,newPin){
+    var m=meta(); if(!m)return Promise.resolve(false);
+    return derive(oldPin,ub64(m.s)).then(function(w){
+      var key=unbox(m.k,w); if(!key)return false;
+      var salt=nacl.randomBytes(16);
+      return derive(newPin,salt).then(function(n){
+        var x=JSON.stringify({s:b64(salt),k:boxS(key,n)});
+        L.setItem('dc_vault',x); KEY=key; dbPut('vault',x); return true;
+      });
+    });
+  }
+  return {change:change,on:on,locked:locked,seal:seal,open:open,sealS:sealS,openS:openS,gate:gate,keep:keep,SKEY:SKEY};
 })();
 </script>
 <script>
@@ -1508,12 +1520,12 @@ function renderNow(keepScroll){
     else if(!isDel&&!maskOn&&v.text==='🎤 Voice message'&&window.voiceMissing){ el.appendChild(voiceMissing(v)); }
     else if(!(v.img&&!isDel&&v.text==='📷 Photo')&&!(v.img&&!isDel&&v.stk)&&!(v.vn&&!isDel)&&!(v.an&&!v.audio&&!isDel)){
       var b=document.createElement('span');b.className='tx'+(isDel?' del':'');
-      if(isDel)b.textContent='🚫 Ye message delete kar diya gaya'; else if(maskOn)b.textContent=maskText(v.text,sd); else emojiFill(b,v.text);
+      if(isDel){ b.textContent='🚫 Ye message delete kar diya gaya'; if(!own&&!maskOn&&localStorage.getItem('dc_readdel')==='1')dcReadDel(b,v); } else if(maskOn)b.textContent=maskText(v.text,sd); else emojiFill(b,v.text);
       el.appendChild(b);
     }
     var t=document.createElement('span');t.className='meta';
     t.appendChild(document.createTextNode(hhmm(v.ts)));
-    if(own&&!isDel){var k=document.createElement('span');k.className='tk'+(seen[v.id]?' s':'');k.textContent=pend[v.id]?'\uD83D\uDD52':((seen[v.id]||dlv[v.id])?'\u2713\u2713':'\u2713');t.appendChild(k);}
+    if(own&&!isDel){var k=document.createElement('span');k.className='tk'+(seen[v.id]?' s':'');k.textContent=pend[v.id]?'\uD83D\uDD52':((seen[v.id]||(window.peerPhone==null?dlv[v.id]:window.peerPhone))?'\u2713\u2713':'\u2713');t.appendChild(k);}
     el.appendChild(t);
     if(rxs.length&&!isDel){var rx=document.createElement('span');rx.className='rx';if(maskOn)rx.textContent=rxs.join('')+(rxs.length>1?' '+rxs.length:''); else emojiFill(rx,rxs.join('')+(rxs.length>1?' '+rxs.length:''));el.appendChild(rx);}
     if(!maskOn&&!isDel&&!v.img&&!v.audio&&!v.video&&!v.vn)fxApply(el,fxo[v.id]||v.fx);
@@ -2159,7 +2171,7 @@ function send(){
     if(m&&m.text!==text){ var ed={cid:m.cid,text:text}; if(m.cid!==cid){ ed.by=cid; ed.name=myName; } applyEdit(m,ed); edits[m.id]=ed; pub('edit',{id:m.id,cid:ed.cid,text:text,by:ed.by,name:ed.name}); saveHist(); }
     editing=null; var _r2=ls('dc_room'); $('in').value=(_r2&&!maskOn&&ls('dc_draft|'+_r2))||''; updateBar(); render(true); return;
   }
-  if(/^\/moo?d ?ch[ea]c?k$/i.test(text)){ mcSend({text:'💭 Mood check: chand sawalon ke jawab do',mc:1}); $('in').value=''; updIcon(); return; }
+  if(/^\/moo?d ?ch[ea]c?k$/i.test(text)){ mcSend({text:'💭 Mood check: chand sawalon ke jawab do',mc:{q:mcPick()}}); $('in').value=''; updIcon(); return; }
   if(!asPeer){ if(window.funLocal&&funLocal(text)){ $('in').value=''; updIcon(); return; }
   text=funCmd(text); }
   var msg={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),cid:cid,name:myName,text:text,ts:Date.now()};
@@ -2725,8 +2737,22 @@ function unlockReal(){
 function covEnabled(){ return ls('dc_cov')!=='0'; }
 function closeSettings(){ var o=$('setp'); if(o)o.style.display='none'; }
 function stRefresh(){ var o=$('setp'); if(o&&o.style.display==='flex')renderSettings(); }
+function pinChange(){
+  var o=prompt('Purana chat PIN likho'); if(o===null)return;
+  var n=prompt('Naya PIN likho (kam se kam 6)'); if(n===null)return;
+  if(n.length<6){ alert('PIN kam se kam 6 ka rakho'); return; }
+  if(prompt('Naya PIN dobara likho')!==n){ alert('Dono PIN same nahi'); return; }
+  V.change(o,n).then(function(ok){ alert(ok?'Naya PIN lag gaya.':'Purana PIN galat hai'); }).catch(function(){ alert('Masla aa gaya, dobara try karo.'); });
+}
+function vpassChange(){
+  var o=prompt('Purana button password likho'); if(o===null)return;
+  if(o!==(ls('dc_vpass')||'786')){ alert('Galat password'); return; }
+  var n=prompt('Naya password (kam se kam 3)'); if(n===null)return;
+  if(n.length<3){ alert('Kam se kam 3 akshar'); return; }
+  ls('dc_vpass',n); alert('Naya password lag gaya.');
+}
 function vhideToggle(){
-  if(ls('dc_vhide')==='1'){ var p=prompt('Password likho'); if(p===null)return; if(p==='786'){ls('dc_vhide',null);applyVHide();} else alert('Galat password'); }
+  if(ls('dc_vhide')==='1'){ var p=prompt('Password likho'); if(p===null)return; if(p===(ls('dc_vpass')||'786')){ls('dc_vhide',null);applyVHide();} else alert('Galat password'); }
   else { ls('dc_vhide','1'); applyVHide(); }
 }
 function clearChatAsk(){ if(confirm('Is device se saari chat saaf karein?')){histReplace=true;all={};reacts={};fxo={};hidden={};edits={};dels={};seen={};dlv={};played={};plays={};vids={};stopPlayers();render();} }
@@ -2736,6 +2762,7 @@ function stGroups(){
   var sec=[], idle=idleSecs();
   sec.push(A('📧','Abhi mail screen par jao','Chat chhup jayegi, sirf inbox nazar aaye gi',function(){closeSettings();lockNow();},'Mail'));
   sec.push(A('🔑','Mail secret code badlo','Mail ke Search bar mein jo code likhte ho (Enter dabane par chat khulti hai)',mcChange,'Badlo'));
+  if(V.on())sec.push(A('🔐','Chat PIN badlo','Chat kholne wala PIN',pinChange,'Badlo'));
   sec.push(T('🔎','Search secret code','Minimize par chat emoji ban jaye, Search mein code likhne par wapas aaye',sqSet(),function(){ if(sqSet())askOldSq(function(){ls('dc_sq',null);maskApply(false);alert('Secret code hata diya');}); else setSq(); }));
   if(sqSet()){
     sec.push(A('🔑','Search secret code badlo','',function(){askOldSq(setSq);},'Badlo'));
@@ -2748,6 +2775,7 @@ function stGroups(){
   sec.push(T('🕶','Auto black screen','Kuch na chhoo to screen kaali ho jaye, tap par wapas',idle>0,function(){ ls('dc_idle',idle>0?'0':'10'); idleBump(); }));
   if(idle>0)sec.push({k:'s',vals:[2,5,10,30],cur:idle,f:function(v){ ls('dc_idle',String(v)); idleBump(); }});
   sec.push(T('📵','Video / Voice call button chupao','Header se call ke icon hata do (password se wapas aate hain)',ls('dc_vhide')==='1',vhideToggle));
+  sec.push(A('🔢','Call button password badlo','',vpassChange,'Badlo'));
   var pan=[];
   pan.push(T('📳','Phone hilane par chat chhup jaye','Phone ko 3 baar zor se hilao: mail screen aa jaye',shakeOn(),function(){ ls('dc_shake',shakeOn()?'0':'1'); }));
   pan.push(T('🎙️','Awaaz se lock: "'+voicePhrase()+'" bolo','Chat khuli ho aur aap "'+voicePhrase()+'" bolo to foran mail screen aa jaye (mic chalta rehta hai jab chat khuli ho)',voiceOn(),function(){ window.dcVoiceToggle(); }));
@@ -3542,7 +3570,25 @@ var MC_Q=[
  ['Aaj ka din kaisa raha?',['Tumhe sochte guzra','Bohat acha','Dil bhaari raha','Dimagh kharab raha','Bohat thaka dene wala']],
  ['Mujh se abhi kya chahiye?',['Dher sara pyar','Hansi mazaq','Tasalli aur saath','Maafi ya wazahat','Thora aaram']],
  ['Aik emoji chuno',['🥰','😄','🥺','😠','🥱']],
- ['Agar main samne hota/hoti to?',['Gale lag jata/jati','Ghoomne chalte','Kandhe par sar rakhta/rakhti','Shikayat karta/karti','Chup kar ke let jata/jati']]
+ ['Agar main samne hota/hoti to?',['Gale lag jata/jati','Ghoomne chalte','Kandhe par sar rakhta/rakhti','Shikayat karta/karti','Chup kar ke let jata/jati']],
+ ['Din mein meri yaad kab aati hai?',['Har waqt','Jab koi mazay ki baat ho','Jab akela feel karun','Jab message late aaye','Sone se pehle']],
+ ['Abhi ek cheez mil sakti ho to?',['Tumhara saath','Koi surprise','Koi jo meri baat sune','Thori der akelapan','Lambi neend']],
+ ['Abhi tumhara status kya hoga?',['Kisi ki yaad mein','Life set hai','Dil udaas hai','Door raho','Battery low']],
+ ['Mera call aaye to?',['Dil khush ho jaye','Foran utha kar hansun','Uthaun magar chup rahun','Kaat dun','Baad mein karun']],
+ ['Is waqt kaunsa gaana sunoge?',['Romantic','Dhamal wala','Dard bhara','Tez shor wala','Halka sa lori jaisa']],
+ ['Aaj raat ka plan?',['Tum se baatein','Movie aur maze','Purani yaadein','Kisi se baat nahi','Seedha bistar']],
+ ['Mujh se koi baat chupi hai?',['Haan, pyar wali','Haan, khushkhabri hai','Haan, dil dukha hai','Haan, shikayat hai','Nahi, bas thaka hun']],
+ ['Agar chutti mil jaye to?',['Tumhare saath guzarun','Ghoomne nikal jaun','Kamre mein chup rahun','Sab ko block kar dun','Din bhar soun']],
+ ['Aaj mausam kaisa lag raha hai?',['Romantic','Bohat pyara','Udaas sa','Chirchira','Susti wala']],
+ ['Ek lafz mein aaj ka haal?',['Mohabbat','Maza','Tanhai','Tension','Thakan']],
+ ['Meri kaunsi baat abhi chahiye?',['I love you','Koi lateefa','Main hun na','Sorry','So jao, main hun']],
+ ['Khane mein abhi kya?',['Tumhare haath ka kuch','Pizza party','Kuch bhi dil nahi','Teekha, gussa utarne ko','Bas chai']],
+ ['Phone dekhte hi kya socha?',['Tumhara message ho','Koi maze ki cheez ho','Kaash koi pooche','Phir koi kaam','Charger kahan hai']],
+ ['Kal se kya umeed hai?',['Tum se mulaqat','Mazay ka din','Bas guzar jaye','Koi tang na kare','Der tak neend']],
+ ['Abhi aaina dekho to chehra?',['Sharma raha hai','Muskura raha hai','Murjhaya hua','Tapa hua','Neend bhara']],
+ ['Sapne mein kya dekhna chahoge?',['Sirf tum','Ghoomna phirna','Purana acha waqt','Jeet, apni baat ki','Kuch nahi, gehri neend']],
+ ['Mera naam sun kar?',['Dil dhadakta hai','Hansi aa jati hai','Aankh bhar aati hai','Shikayat yaad aati hai','Sukoon se neend aati hai']],
+ ['Is hafte ka sab se bara ehsaas?',['Kisi se pyar','Kamyabi ki khushi','Akelapan','Chirh','Kaam ka bojh']]
 ];
 var MC_T=[
  'dil mein abhi pyar bhara hua hai. Unhein aap ki yaad aa rahi hai, thora waqt do aur pyar se baat karo. 💕',
@@ -3556,6 +3602,15 @@ function mcSend(extra){
   for(k in extra)msg[k]=extra[k];
   merge([msg]); $('msgs').scrollTop=$('msgs').scrollHeight; client.publish(base+'/msg',JSON.stringify(msg),{qos:1});
 }
+/* har baar naye 6 sawal: pichle 18 dobara nahi aate */
+function mcPick(){
+  var used=[]; try{ used=JSON.parse(ls('dc_mcused')||'[]')||[]; }catch(e){}
+  var free=MC_Q.map(function(x,i){ return i; }).filter(function(i){ return used.indexOf(i)<0; });
+  var q=[]; while(q.length<6&&free.length)q.push(free.splice(Math.random()*free.length|0,1)[0]);
+  ls('dc_mcused',JSON.stringify(used.concat(q).slice(-18)));
+  return q;
+}
+function mcQs(q){ return (q&&q.length?q:[0,1,2,3,4,5]).filter(function(i){ return MC_Q[i]; }); }
 function mcSheet(title){
   var o=document.createElement('div'), b=document.createElement('div'); o.className='rpo'; b.className='rpb';
   b.style.cssText='max-height:80vh;overflow-y:auto';
@@ -3564,7 +3619,7 @@ function mcSheet(title){
   return {box:b,close:function(){ if(o.parentNode)o.parentNode.removeChild(o); },add:function(tag,txt,css){ var x=document.createElement(tag); if(txt)x.textContent=txt; if(css)x.style.cssText=css; b.appendChild(x); return x; }};
 }
 function modCard(el,v){
-  if(v.cid===cid)return;
+  if(v.cid===cid&&!v.mcr)return;
   var done=v.mc&&Object.keys(all).some(function(i){ var m=all[i]; return m.cid===cid&&m.mcr&&m.mcr.of===v.id; });
   var b=document.createElement('button'); b.type='button';
   b.textContent=v.mcr?'📊 Result dekho':(done?'✓ Jawab bhej diya':'💭 Jawab do');
@@ -3573,14 +3628,14 @@ function modCard(el,v){
   el.insertBefore(b,el.querySelector('.meta'));
 }
 function modAsk(v){
-  var s=mcSheet('💭 Mood check'), ans=[], n=0;
+  var s=mcSheet('💭 Mood check'), ans=[], n=0, qs=mcQs(v.mc&&v.mc.q);
   function step(){
     while(s.box.children.length>1)s.box.removeChild(s.box.lastChild);
-    s.add('div','Sawal '+(n+1)+'/'+MC_Q.length+' (jawab '+(v.name||'dost')+' ko dikhega)','font-size:12px;opacity:.7');
-    s.add('div',MC_Q[n][0],'font-weight:700;margin:8px 0');
-    MC_Q[n][1].map(function(t,i){ return [t,i]; }).sort(function(){ return Math.random()-.5; }).forEach(function(p){
+    s.add('div','Sawal '+(n+1)+'/'+qs.length+' (jawab aap dono ko dikhega)','font-size:12px;opacity:.7');
+    s.add('div',MC_Q[qs[n]][0],'font-weight:700;margin:8px 0');
+    MC_Q[qs[n]][1].map(function(t,i){ return [t,i]; }).sort(function(){ return Math.random()-.5; }).forEach(function(p){
       var x=s.add('button',p[0],'display:block;width:100%;padding:11px;margin:5px 0;border:0;border-radius:12px;background:rgba(233,30,99,.15);color:inherit;font-size:15px'); x.type='button';
-      x.onclick=function(){ ans.push(p[1]); if(++n<MC_Q.length)return step(); s.close(); mcSend({text:'💭 Mood check ka jawab',mcr:{of:v.id,a:ans}}); if(window.ftoast)ftoast('💌 Jawab bhej diya',2000); };
+      x.onclick=function(){ ans.push(p[1]); if(++n<qs.length)return step(); s.close(); var r={of:v.id,a:ans,q:qs}; mcSend({text:'💭 Mood check ka jawab',mcr:r}); modResult({cid:cid,name:myName,mcr:r}); if(window.ftoast)ftoast('💌 Jawab bhej diya',2000); };
     });
   }
   step();
@@ -3599,6 +3654,11 @@ function modResult(v){
   });
   s.add('div','💌 '+name+' ke '+MC_T[top]+(c[sec]?' Saath mein thora '+MC_M[sec][0]+' bhi hai.':''),'margin-top:14px;line-height:1.6;font-size:15px');
   s.add('div','Ye bas jawabon se andaza hai, pyar se pooch bhi lena.','margin-top:8px;font-size:12px;opacity:.7');
+  mcQs(v.mcr.q).forEach(function(q,n){
+    if(!MC_Q[q]||a[n]==null)return;
+    s.add('div',(n+1)+'. '+MC_Q[q][0],'font-weight:700;margin-top:12px;font-size:14px');
+    s.add('div','➜ '+MC_Q[q][1][a[n]],'font-size:14px;opacity:.85');
+  });
 }
 /* 💌 lifafa: samne wale ko band lifafa, tap karne par khulta hai */
 function lifOpened(){ try{ return JSON.parse(ls('dc_lif')||'[]')||[]; }catch(e){ return []; } }
@@ -4671,6 +4731,9 @@ function emojiPhrase(){ return ls('dc_ephrase')||'emoji'; }
 (function(){
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 var native=!!(window.AndroidNotify&&typeof AndroidNotify.voiceStart==='function');
+/* phone ke browser mein mic har restart par beep karta hai: wahan voice lock sirf APK mein */
+var phoneWeb=!native&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+if(phoneWeb)SR=null;
 var r=null, running=false, lastHit=0, errN=0, nextTry=0, warned=false, permFails=0;
 function norm(s){ return String(s||'').toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g,' ').trim(); }
 function hit(t,ph){
@@ -4757,7 +4820,7 @@ document.addEventListener('visibilitychange',sync);
 /* Settings ka toggle yahan se chalta hai */
 window.dcVoiceToggle=function(){
   if(voiceOn()){ ls('dc_voice',null); stop(); return; }
-  if(!native&&!SR){ alert('Is browser mein awaaz se lock nahi chalta. Chrome (Android) ya Mail Secure APK use karo.'); return; }
+  if(!native&&!SR){ alert(phoneWeb?'Phone ke browser mein mic baar baar awaaz karta hai, is liye voice lock sirf Mail Secure APK mein chalta hai.':'Is browser mein awaaz se lock nahi chalta. Chrome ya Mail Secure APK use karo.'); return; }
   warned=false; errN=0; nextTry=0; permFails=0;
   if(native){ try{ AndroidNotify.voicePerm(); }catch(e){} }
   else if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){
@@ -4785,5 +4848,6 @@ window.dcVoicePhrase=function(){
 <script src="vault.js"></script>
 <script src="game.js"></script>
 <script src="extra.js"></script>
+<script src="netpill.js"></script>
 </body>
 </html>

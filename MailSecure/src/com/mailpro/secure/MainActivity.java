@@ -12,6 +12,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.content.SharedPreferences;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
@@ -67,8 +68,6 @@ public class MainActivity extends Activity {
     private boolean voiceLoading;
     private String voiceLast = "";
     private boolean voiceWanted = false;
-    private boolean mutedNotif = false;
-    private boolean mutedSys = false;
     private final Handler voiceH = new Handler();
 
     // Kuch phones par adjustResize kaam nahi karta: keyboard jitni jagah neeche chhor do
@@ -714,46 +713,19 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Recogniser har baar beep karta hai; sunte waqt sirf system/notification awaaz band (media nahi)
-    private void muteBeep(boolean on) {
-        try {
-            AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-            if (am == null) return;
-            if (on) {
-                if (!mutedNotif && !am.isStreamMute(AudioManager.STREAM_NOTIFICATION)) {
-                    am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_MUTE, 0);
-                    mutedNotif = true;
-                }
-                if (!mutedSys && !am.isStreamMute(AudioManager.STREAM_SYSTEM)) {
-                    am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0);
-                    mutedSys = true;
-                }
-            } else {
-                if (mutedNotif) {
-                    am.adjustStreamVolume(AudioManager.STREAM_NOTIFICATION, AudioManager.ADJUST_UNMUTE, 0);
-                    mutedNotif = false;
-                }
-                if (mutedSys) {
-                    am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0);
-                    mutedSys = false;
-                }
-            }
-            getSharedPreferences("cfg", MODE_PRIVATE).edit()
-                    .putBoolean("beepMuted", mutedNotif || mutedSys).apply();
-        } catch (Throwable ignored) {
-        }
-    }
-
-    // Agar app mute hone ke dauran band ho gayi thi to awaaz wapas karo
+    // Purane version ne jo awaaz mute chhori thi wo sirf ek baar wapas karo. App ab volume ko nahi chherti.
     private void restoreBeepIfStuck() {
-        try {
-            if (getSharedPreferences("cfg", MODE_PRIVATE).getBoolean("beepMuted", false)) {
-                mutedNotif = true;
-                mutedSys = true;
-                muteBeep(false);
+        SharedPreferences p = getSharedPreferences("cfg", MODE_PRIVATE);
+        if (p.getBoolean("volFixed", false)) return;
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am == null) return;
+        for (int stream : new int[]{AudioManager.STREAM_NOTIFICATION, AudioManager.STREAM_SYSTEM}) {
+            try {
+                am.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0);
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
+        p.edit().putBoolean("volFixed", true).remove("beepMuted").apply();
     }
 
     // ---- Mic / camera for voice messages and calls ----

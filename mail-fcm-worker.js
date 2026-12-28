@@ -32,7 +32,7 @@ async function sendOne(env, at, token, title, body, room, id, ack) {
   const r = await fetch('https://fcm.googleapis.com/v1/projects/' + sa.project_id + '/messages:send', {
     method: 'POST',
     headers: {'Authorization': 'Bearer ' + at, 'Content-Type': 'application/json'},
-    body: JSON.stringify({message: {token, data: {title, body, room: String(room), id: String(id || ''), ack: String(ack || '')}, android: {priority: 'HIGH', ttl: '3600s'}}})
+    body: JSON.stringify({message: {token, data: {title, body, room: String(room), id: String(id || ''), ack: String(ack || '')}, android: {priority: 'HIGH', ttl: '2419200s'}}})
   });
   return {status: r.status, text: r.ok ? '' : await r.text()};
 }
@@ -60,7 +60,7 @@ export default {
     if (url.pathname === '/ack') {   // APK ko message mil gaya -> sender ke liye double tick
       const id = String(b.id || '');
       if (!room || !id) return J({error: 'missing'}, 400);
-      await env.TOKENS.put('ack|' + room + '|' + id, String(Date.now()), {expirationTtl: 3600});
+      await env.TOKENS.put('ack|' + room + '|' + id, String(Date.now()), {expirationTtl: 30 * 86400});
       return J({ok: true});
     }
 

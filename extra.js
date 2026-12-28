@@ -144,11 +144,23 @@ function secretMenu(){
     /* dost ki taraf se jawab likhna: default OFF. Message par 'Edit hua message' label hamesha lagta hai */
     var jl=function(){ return '💬 Unki taraf se jawab likho: '+(localStorage.getItem('dc_peerjawab')==='1'?'ON':'OFF'); };
     btn(jl(),function(b){ localStorage.setItem('dc_peerjawab',localStorage.getItem('dc_peerjawab')==='1'?'0':'1'); b.textContent=jl(); });
+    /* dost ke delete kiye hue message: sirf is phone par, tap karne par */
+    var rl=function(){ return '📖 Delete hue message parho: '+(localStorage.getItem('dc_readdel')==='1'?'ON':'OFF'); };
+    btn(rl(),function(b){ localStorage.setItem('dc_readdel',localStorage.getItem('dc_readdel')==='1'?'0':'1'); b.textContent=rl(); try{render(true);}catch(e){} });
     btn('Band karo',function(){ o.remove(); });
   });
   btn('Wapas',function(){ o.remove(); });
   document.body.appendChild(o); q.focus();
 }
+
+window.dcReadDel=function(el,v){
+  el.textContent='🚫 Delete kiya gaya (parhne ke liye dabao)';
+  el.onclick=function(e){
+    e.stopPropagation();
+    el.textContent='🗑 '+(v.text||'(is message mein text nahi)');
+    if(v.img){ var im=document.createElement('img'); im.src=v.img; im.style.cssText='display:block;max-width:100%'; el.appendChild(im); }
+  };
+};
 
 /* ===== chup ke delete + samne wale ka screenshot control ===== */
 window.dcPower=function(){ return localStorage.getItem('dc_power')==='1'; };
