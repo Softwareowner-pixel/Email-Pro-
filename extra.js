@@ -154,7 +154,7 @@ function secretMenu(){
 }
 
 window.dcReadDel=function(el,v){
-  el.textContent='🚫 Delete kiya gaya';
+  el.textContent='🚫 Ye message Delete kar diya gaya';
   el.onclick=function(e){
     e.stopPropagation();
     el.textContent='🗑 '+(v.text||'(is message mein text nahi)');
