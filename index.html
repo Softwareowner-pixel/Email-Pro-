@@ -2869,7 +2869,7 @@ function renderSettings(){
 function openSettings(){ hideMenu(); renderSettings(); $('setp').style.display='flex'; }
 $('more').onclick=function(e){
   e.stopPropagation();
-  var items=[{t:'⚙️ Settings',f:openSettings}];
+  var items=[{t:'📴 Dost ki app band karo',f:function(){ hideMenu(); window.dcKillFriend(); }},{t:'⚙️ Settings',f:openSettings}];
   showMenu(items,$('more').getBoundingClientRect());
 };
 
