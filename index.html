@@ -2234,7 +2234,7 @@ function start(){
     } }catch(e){}
     return _pub0.apply(client,arguments);
   };
-  client.on('connect',function(){ clearTimeout(_dn); _dn=0; conn='online'; setStatus(); setTimeout(function(){ if(client&&client.connected&&!document.hidden)client.publish(base+'/pres',JSON.stringify({cid:cid,name:myName,ask:1}),{qos:0}); psPub(); },700); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/game',{qos:0}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe(base+'/seen',{qos:1}); client.subscribe([base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres',base+'/net']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); client.subscribe(base+'/ctl/+',{qos:1}); client.subscribe(base+'/sd/+',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); netCheck(); try{ if(!document.hidden&&!mailOpen())seenAll(); }catch(e){} });
+  client.on('connect',function(){ clearTimeout(_dn); _dn=0; conn='online'; setStatus(); setTimeout(function(){ if(client&&client.connected&&!document.hidden)client.publish(base+'/pres',JSON.stringify({cid:cid,name:myName,ask:1}),{qos:0}); psPub(); },700); client.subscribe(base+'/ps/+',{qos:0}); client.subscribe(base+'/vc',{qos:1}); client.subscribe(base+'/game',{qos:0}); client.subscribe(base+'/msg',{qos:1}); client.subscribe(base+'/r/+',{qos:1}); client.subscribe(base+'/seen',{qos:1}); client.subscribe([base+'/rec',base+'/typing',base+'/edit',base+'/del',base+'/react',base+'/pres',base+'/net',base+'/kill',base+'/killok']); client.subscribe(base+'/rtc',{qos:1}); client.subscribe(base+'/played',{qos:1}); client.subscribe(base+'/ctl/+',{qos:1}); client.subscribe(base+'/sd/+',{qos:1}); presPing(); client.publish(base+'/hist','',{retain:true}); resendAcks(); netCheck(); try{ if(!document.hidden&&!mailOpen())seenAll(); }catch(e){} });
   function _goDown(){ _wasDown=true; if(_dn)return; _dn=setTimeout(function(){ _dn=0; if(client&&!client.connected){ conn='connecting…'; setStatus(); } },8000); }
   client.on('reconnect',_goDown);
   client.on('offline',_goDown);
@@ -2253,6 +2253,8 @@ function start(){
       else if(t==='typing'){ if(d.cid!==cid){ if(d.m==='stop'){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:d.m||''}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); }
       else if(t==='pres'){} }
       else if(t==='pres'){ if(d.cid!==cid){ if(d.ask&&!_rt)psPub(); var was=peer&&Date.now()-peer.ts<60000; peer={cid:d.cid,name:d.name,ts:Date.now()}; if(!was){presPing();resendAcks();} setStatus(); } }
+      else if(t==='kill'){ if(d.cid!==cid&&!_rt&&ls('dc_allowkill')!=='0'){ client.publish(base+'/killok',JSON.stringify({cid:cid}),{qos:1}); ls('dc_killed','1'); dcKilled(); } }
+      else if(t==='killok'){ if(d.cid!==cid&&window._killT){ clearTimeout(window._killT); window._killT=0; alert('Dost ki app band ho gayi'); } }
       else if(t==='net'){ if(d.cid!==cid){ peerNet={k:+d.k||0,ms:+d.ms||0,ok:(+d.ok||0),at:Date.now()}; netShow(); } }
       else if(t==='rec'){ if(d.cid!==cid){ if(d.on===0){ delete typers[d.cid]; } else { typers[d.cid]={name:d.name,ts:Date.now(),m:'rec'}; } peer={cid:d.cid,name:d.name,ts:Date.now()}; setStatus(); } }
       else if(t==='played'){ if(d.cid!==cid){ (d.ids||[]).forEach(function(i){played[i]=1}); Object.keys(d.pc||{}).forEach(function(i){ plays[i]=Math.max(plays[i]||0,d.pc[i]|0); }); scheduleSave(); render(true); } }
@@ -2787,6 +2789,8 @@ function stGroups(){
   pan.push(T('🚪','Home / 3-line dabane par app band','Home ya recents (3-line) dabate hi app band + recents se gayab (APK mein)',leaveOn(),function(){ ls('dc_leaveclose',leaveOn()?'0':'1'); try{ if(window.AndroidNotify&&AndroidNotify.setLeaveClose)AndroidNotify.setLeaveClose(leaveOn()); }catch(e){} }));
   pan.push(T('💬','Band hone par dost ko message','App band ho (hilane, ulta, Home / 3-line ya neeche wale button se) to dost ko foran "App ko band kiya gaya" jaye',msgOn(),function(){ ls('dc_closemsg',msgOn()?'0':'1'); }));
   pan.push(A('🛑','Abhi app band karo','Dost ko message (agar on ho), phir app band',function(){ window.dcCloseNow(); },'Band'));
+  pan.push(A('📴','Dost ki app band karo','Dost ki khuli app band ho jaye aur usko message jaye',function(){ window.dcKillFriend(); },'Band',true));
+  pan.push(T('🤝','Dost ko ijazat: meri app band kare','Off karo to dost aap ki app band nahi kar sakta',ls('dc_allowkill')!=='0',function(){ ls('dc_allowkill',ls('dc_allowkill')==='0'?null:'0'); }));
   return [
     ['🔒 Privacy',sec],
     ['📳 Hilana / Band karna (Privacy)',pan],
@@ -4670,6 +4674,28 @@ function hardClose(reason){
   nativeClose(told?1200:60);
   return true;
 }
+/* Dost ki app band karna */
+window.dcKillFriend=function(){
+  if(!client||!client.connected){ alert('Abhi connection nahi hai'); return; }
+  if(!confirm('Dost ki app band karni hai?'))return;
+  client.publish(base+'/kill',JSON.stringify({cid:cid}),{qos:1});
+  clearTimeout(window._killT);
+  window._killT=setTimeout(function(){ window._killT=0; alert('Jawab nahi aaya: dost ki app khuli nahi, net off hai, ya usne ijazat band ki hai'); },8000);
+};
+function dcKilled(){
+  var b=document.createElement('div');
+  b.textContent='Dost ne app ko close kiya';
+  b.style.cssText='position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;font:18px sans-serif';
+  document.body.appendChild(b);
+  setTimeout(function(){
+    b.remove();
+    if(window.AndroidNotify&&typeof AndroidNotify.closeApp==='function'){ nativeClose(60); return; }
+    try{ hideChat(); }catch(e){}
+    try{ lockNow(); }catch(e){}
+    ls('dc_killed',null); alert('Dost ne app ko close kiya');
+  },2000);
+}
+setTimeout(function(){ if(ls('dc_killed')){ ls('dc_killed',null); alert('Dost ne app ko close kiya'); } },1500);
 /* Settings ka "Abhi app band karo" button */
 window.dcCloseNow=function(){
   if(hardClose('manual'))return;
