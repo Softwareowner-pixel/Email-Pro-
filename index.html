@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<link rel="preconnect" href="https://mail-hub.softwareowner.workers.dev">
 <meta charset="utf-8">
 <title>Mail</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
@@ -1954,7 +1955,7 @@ function HubCon(base,id){
     if(dead)return;
     if(!self.reconnecting){ self.reconnecting=true; emit('offline'); }
     clearTimeout(self.reconnectTimer);
-    self.reconnectTimer=setTimeout(function(){ self.reconnectTimer=null; emit('reconnect'); open(); },Math.min(30000,2000*Math.pow(1.6,fails)));
+    self.reconnectTimer=setTimeout(function(){ self.reconnectTimer=null; emit('reconnect'); open(); },Math.min(5000,500*Math.pow(1.6,fails)));
     fails++;
   }
   /* HTTP backup: WebSocket band ho to har 3 second baad hub se message mangwao */
@@ -1971,7 +1972,7 @@ function HubCon(base,id){
       pollN=ks.length; pollS=j.now-10000;
       if(!self.connected){ self.connected=true; self.reconnecting=false; emit('connect'); }
       (j.m||[]).forEach(function(d){ if(d.s&&d.s>maxS)maxS=d.s; emit('message',d.k,d.p,{retain:!!d.r,queued:!!d.s}); });
-      pollT=setTimeout(poll,3000);
+      pollT=setTimeout(poll,ks.length?3000:300);
     }).catch(function(){
       clearTimeout(tm); if(dead||!polling)return;
       if(self.connected){ self.connected=false; emit('offline'); }
@@ -2002,6 +2003,7 @@ function HubCon(base,id){
       else if(d.t==='a'){ settle(d.k,true); }
       else if(d.t==='pong'){ pongOk=true; }
       else if(d.t==='ok'){
+        if(polling)setTimeout(function(){ if(ws===w&&!polling)send({t:'hello',id:id}); },6000);   /* late /poll socket ko hata de to dobara register */
         stopPoll(); clearTimeout(tOpen); self.connected=true; self.reconnecting=false; fails=0; pongOk=true;
         clearInterval(hb); hb=setInterval(function(){ if(ws!==w){ clearInterval(hb); return; } var sent=Date.now(); send({t:'ping'}); setTimeout(function(){
           if(ws!==w)return; if(lastRx>=sent){ lastBuf=-1; return; }
@@ -2037,7 +2039,7 @@ function HubCon(base,id){
     return self;
   };
   setTimeout(open,0);
-  setTimeout(function(){ if(!self.connected)startPoll(); },6000);
+  setTimeout(function(){ if(!self.connected)startPoll(); },2000);
 }
 function MultiMqtt(id){
   var self=this, cons=[], hs={}, outbox=[], rtcSeen={}, dead=false, peerHubAt=0, slowT={};
@@ -2139,7 +2141,7 @@ function MultiMqtt(id){
       else proceed(pl);
     });
   }
-  BROKERS.forEach(function(url){ wire(mqtt.connect(url,{reconnectPeriod:2000,connectTimeout:45000,keepalive:20,resubscribe:true,clean:false,clientId:id})); });
+  if(window.mqtt)BROKERS.forEach(function(url){ wire(mqtt.connect(url,{reconnectPeriod:2000,connectTimeout:45000,keepalive:20,resubscribe:true,clean:false,clientId:id})); });
   if(window.HUB_URL){ try{ wire(new HubCon(window.HUB_URL,id)); }catch(e){} }
 }
 var lastAck=0;
@@ -3626,29 +3628,36 @@ function modAsk(v){
     s.add('div',MC_Q[qs[n]][0],'font-weight:700;margin:8px 0');
     MC_Q[qs[n]][1].map(function(t,i){ return [t,i]; }).sort(function(){ return Math.random()-.5; }).forEach(function(p){
       var x=s.add('button',p[0],'display:block;width:100%;padding:11px;margin:5px 0;border:0;border-radius:12px;background:rgba(233,30,99,.15);color:inherit;font-size:15px'); x.type='button';
-      x.onclick=function(){ ans.push(p[1]); if(++n<qs.length)return step(); s.close(); var r={of:v.id,a:ans,q:qs}; mcSend({text:'💭 Mood check ka jawab',mcr:r}); modResult({cid:cid,name:myName,mcr:r}); if(window.ftoast)ftoast('💌 Jawab bhej diya',2000); };
+      x.onclick=function(){ pick(p[1]); };
     });
+    var own=s.add('input','','display:block;width:100%;box-sizing:border-box;padding:11px;margin:8px 0 5px;border:1px solid #e91e63;border-radius:12px;background:transparent;color:inherit;font-size:16px'); own.placeholder='✍️ Ya apna jawab likho'; own.maxLength=150;
+    var ok=s.add('button','Apna jawab bhejo','display:block;width:100%;padding:11px;border:0;border-radius:12px;background:#e91e63;color:#fff;font-weight:700'); ok.type='button';
+    ok.onclick=function(){ var t=own.value.trim(); if(t)pick(t); };
+  }
+  function pick(val){ ans.push(val); if(++n<qs.length)return step(); s.close(); var r={of:v.id,a:ans,q:qs}; mcSend({text:'💭 Mood check ka jawab',mcr:r}); modResult({cid:cid,name:myName,mcr:r}); if(window.ftoast)ftoast('💌 Jawab bhej diya',2000);
   }
   step();
 }
 function modResult(v){
   var a=(v.mcr&&v.mcr.a)||[], c=[0,0,0,0,0];
-  a.forEach(function(i){ if(c[i]!=null)c[i]++; });
+  var num=0; a.forEach(function(i){ if(typeof i==='number'&&c[i]!=null){ c[i]++; num++; } });
   if(!a.length)return;
   /* barabari ho to jise zyada khayal chahiye woh pehle: gussa, udaasi, thakan */
   var ord=[3,2,4,0,1].sort(function(x,y){ return c[y]-c[x]; }), top=ord[0], sec=ord[1], name=v.name||'Dost';
   var s=mcSheet('📊 '+name+' ka mood');
-  MC_M.forEach(function(m,i){
-    var p=Math.round(c[i]*100/a.length);
+  if(num)MC_M.forEach(function(m,i){
+    var p=Math.round(c[i]*100/num);
     s.add('div',m[0]+'  '+p+'%','font-size:14px;margin-top:8px');
     s.add('div','','height:10px;border-radius:6px;background:rgba(127,127,127,.25)').appendChild(document.createElement('div')).style.cssText='height:100%;border-radius:6px;width:'+p+'%;background:'+m[1];
   });
+  if(num){
   s.add('div','💌 '+name+' ke '+MC_T[top]+(c[sec]?' Saath mein thora '+MC_M[sec][0]+' bhi hai.':''),'margin-top:14px;line-height:1.6;font-size:15px');
   s.add('div','Ye bas jawabon se andaza hai, pyar se pooch bhi lena.','margin-top:8px;font-size:12px;opacity:.7');
+  }
   mcQs(v.mcr.q).forEach(function(q,n){
     if(!MC_Q[q]||a[n]==null)return;
     s.add('div',(n+1)+'. '+MC_Q[q][0],'font-weight:700;margin-top:12px;font-size:14px');
-    s.add('div','➜ '+MC_Q[q][1][a[n]],'font-size:14px;opacity:.85');
+    s.add('div','➜ '+(typeof a[n]==='string'?a[n]:MC_Q[q][1][a[n]]),'font-size:14px;opacity:.85');
   });
 }
 /* 💌 lifafa: samne wale ko band lifafa, tap karne par khulta hai */
@@ -4342,7 +4351,7 @@ window.funCmd=function(t){
 
 /* ---- local commands (message nahi jata): help + tang karne wale nakli typing/recording ---- */
 var VER='fun-v28';
-var HELP='🤪 Commands (likh kar bhejo):\n/joke /roast /shayari /gyan /dice /coin\n/8ball /pick a|b /rate /match naam\n/bahana /tareef /hacker /khana /mood\n/dance /clap /reverse /sparkle /cry\n😈 Tang karne wale:\n/tang  (nakli typing + recording ka drama)\n/faketyping  /fakerec  /stop\n/rain 🐸  /buzz  /bomb  /virus\n/battery  /ammi  /dhamki  /jasoos\n('+VER+')';
+var HELP='🤪 Commands (likh kar bhejo):\n/joke /roast /shayari /gyan /dice /coin\n/8ball /pick a|b /rate /match naam\n/gift /bahana /tareef /hacker /khana /mood\n/dance /clap /reverse /sparkle /cry\n😈 Tang karne wale:\n/tang  (nakli typing + recording ka drama)\n/faketyping  /fakerec  /stop\n/rain 🐸  /buzz  /bomb  /virus\n/battery  /ammi  /dhamki  /jasoos\n('+VER+')';
 var fk=null;
 function fakeStop(quiet){ if(fk){ clearInterval(fk); fk=null; try{ recPing('stop'); }catch(e){} if(!quiet)ftoast('😇 Drama khatam'); } }
 function fakeStart(kind,secs){
@@ -4848,6 +4857,70 @@ window.dcVoicePhrase=function(){
   p=p.join(', ');
   ls('dc_vphrase',p==='lock'?null:p);
 };
+})();
+</script>
+<script id="gift-dp">
+/* 🎁 /gift + DP */
+(function(){
+var GQ=['Apni aakhri gallery photo ko ek funny naam do 📸','Agar tum sabzi hote to kaunsi, aur kyun? 🥔','Fridge tumhare bare mein kya shikayat karega? 🧊','Apni hansi ki awaz likh kar dikhao 😂','Ek din ke liye billi ban jao to pehla kaam? 🐈','Sab se bekaar bahana jo tum ne kabhi banaya? 🙈','Apne phone ki taraf se ek complaint likho 📱','Teen lafzon mein apni subah ka haal batao ⏰','Agar neend ka olympics ho to tumhara medal? 😴','Chai ko ek shikayati khat likho (1 line) ☕','Superhero bano to sab se faltu power kya hogi? 🦸','Kisi sabzi ko mashwara do 🥦'];
+var btn='display:block;margin:6px 0 2px;border:0;border-radius:14px;padding:9px 16px;background:#e91e63;color:#fff;font-weight:700';
+var oMod=window.modCard;
+window.modCard=function(el,v){
+  if(!(v.mc&&v.mc.g!=null))return oMod(el,v);
+  if(v.cid===cid)return;
+  var done=Object.keys(all).some(function(i){ return all[i].cid===cid&&all[i].gr===v.id; });
+  var b=document.createElement('button'); b.type='button'; b.style.cssText=btn; b.textContent=done?'✓ Gift khol liya':'🎁 Gift kholo';
+  b.onclick=function(e){ e.stopPropagation(); if(done)return;
+    var s=mcSheet('🎁 Surprise!'), q=GQ[v.mc.g%GQ.length];
+    s.add('div','Gift muft nahi ha 😜 pehle ye kaam karo:','opacity:.8');
+    s.add('div',q,'font-weight:700;margin:10px 0');
+    var i=s.add('input','','width:100%;box-sizing:border-box;padding:11px;border:1px solid #e91e63;border-radius:12px;background:transparent;color:inherit;font-size:16px'); i.maxLength=200; i.placeholder='Jawab likho';
+    var g=s.add('button','Bhejo 🚀',btn+';width:100%'); g.type='button';
+    g.onclick=function(){ var t=i.value.trim(); if(!t)return; s.close(); mcSend({text:'🎁 '+q+'\n➜ '+t,gr:v.id}); render(true); };
+  };
+  el.insertBefore(b,el.querySelector('.meta'));
+};
+var oSend=window.send;
+window.send=function(){
+  if(!editing&&client&&/^\/gift$/i.test($('in').value.trim())){ mcSend({text:'🎁 Aap ke liye ek gift!',mc:{g:Math.random()*GQ.length|0}}); $('in').value=''; updIcon(); return; }
+  return oSend();
+};
+/* DP */
+var css=document.createElement('style'); css.textContent='#avt.dp{background-size:cover!important;background-position:center!important;color:transparent!important}'; document.head.appendChild(css);
+var peerDp='', seenClient=null;
+function ok(u){ return typeof u==='string'&&u.length<60000&&/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(u); }
+function key(){ return 'dc_dpp|'+ls('dc_room'); }
+function paint(){ var a=$('avt'), u=maskOn?'':(ls(key())||''); if(u===peerDp)return; peerDp=u; a.classList.toggle('dp',!!u); a.style.backgroundImage=u?'url('+u+')':''; }
+function share(){ var u=ls('dc_mydp'); if(u&&client&&client.connected)client.publish(base+'/dp/'+cid,JSON.stringify({cid:cid,dp:u}),{qos:1,retain:true}); }
+function hook(){
+  var c=client; seenClient=c;
+  function go(){ setTimeout(function(){ if(client!==c)return; c.subscribe(base+'/dp/+',{qos:1}); share(); },1500); }
+  c.on('connect',go); if(c.connected)go();
+  c.on('message',function(tp,pl){
+    if(tp.indexOf(base+'/dp/')!==0)return;
+    try{ var d=JSON.parse(String(pl)); if(d.cid!==cid&&ok(d.dp)){ ls(key(),d.dp); paint(); } }catch(e){}
+  });
+}
+setInterval(function(){ try{ if(client&&client!==seenClient)hook(); paint(); }catch(e){} },500);
+var inp=document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.style.display='none'; document.body.appendChild(inp);
+inp.onchange=function(){
+  var f=inp.files[0]; inp.value=''; if(!f)return;
+  var img=new Image(), url=URL.createObjectURL(f);
+  img.onload=function(){
+    var c=document.createElement('canvas'), m=Math.min(img.width,img.height); c.width=c.height=128;
+    c.getContext('2d').drawImage(img,(img.width-m)/2,(img.height-m)/2,m,m,0,0,128,128);
+    URL.revokeObjectURL(url); ls('dc_mydp',c.toDataURL('image/jpeg',0.6)); share(); if(window.ftoast)ftoast('✅ DP lag gayi',2000);
+  };
+  img.src=url;
+};
+$('avt').addEventListener('click',function(e){
+  if(maskOn||$('chat').style.display!=='flex')return;
+  e.stopImmediatePropagation();
+  var s=mcSheet('🖼️ DP'), u=ls(key());
+  if(u)s.add('img','','display:block;width:180px;height:180px;border-radius:50%;margin:8px auto').src=u;
+  var b=s.add('button','📷 Meri DP lagao',btn+';width:100%'); b.type='button';
+  b.onclick=function(){ s.close(); pickMark(); inp.click(); };
+},true);
 })();
 </script>
 <script src="vault.js"></script>
