@@ -4919,8 +4919,11 @@ window.dcVoicePhrase=function(){
 setTimeout(function(){
   var d=new Date(), m=d.getMonth(), n=d.getDate(); if(!((m===11&&n>=15)||(m===0&&n<=15)))return;
   var f=document.createElement('div'); f.id='fest'; f.setAttribute('aria-hidden','true');
-  for(var i=0;i<100;i++){ var x=document.createElement('span'), g=i>95; x.textContent=g?'🎁':(i%3?'•':'❄');
-    x.style.cssText='left:'+Math.random()*100+'%;font-size:'+(g?14:8+Math.random()*8)+'px;animation-duration:'+(8+Math.random()*10)+'s;animation-delay:-'+Math.random()*18+'s'; f.appendChild(x); }
+  /* barf ab sirf message area ke andar girti ha (poori screen par nahi), isliye text msgs par hi nazar aati ha */
+  var sb=document.createElement('div'); sb.style.cssText='position:absolute;overflow:hidden;pointer-events:none';
+  for(var i=0;i<80;i++){ var x=document.createElement('span'); x.textContent=i%3?'•':'❄';
+    x.style.cssText='left:'+Math.random()*100+'%;font-size:'+(8+Math.random()*8)+'px;animation-duration:'+(8+Math.random()*10)+'s;animation-delay:-'+Math.random()*18+'s'; sb.appendChild(x); }
+  f.appendChild(sb);
   var sn=document.createElement('span'); sn.className='san'; sn.textContent='🎅'; f.appendChild(sn);
   /* header par lights ki larhi aur rakhe hue gifts */
   var lt=document.createElement('div'); lt.className='lts';
@@ -4931,9 +4934,15 @@ setTimeout(function(){
   function heap(cls,w,hh){ var d='M0 '+hh, x=0; while(x<w){ var s=18+Math.random()*30, t=Math.random()*hh*.55; d+=' Q'+(x+s/2)+' '+t+' '+(x+s)+' '+(hh*.55+Math.random()*hh*.25); x+=s; }
     var e=document.createElement('div'); e.className=cls; e.innerHTML='<svg viewBox="0 0 '+w+' '+hh+'" preserveAspectRatio="none" width="100%" height="'+hh+'"><path d="'+d+' L'+x+' '+hh+' Z" fill="#f4faff"/></svg>'; f.appendChild(e); return e; }
   var low=heap('heap',400,48), top=heap('heap',400,14);
-  function place(){ var h=document.querySelector('header'); if(!h)return; var r=h.getBoundingClientRect(); lt.style.top=(r.bottom-3)+'px'; gf.style.top=(r.bottom-19)+'px'; top.style.top=(r.bottom-13)+'px'; var t=document.getElementById('in'); if(t){ var bx=t.closest('.bx')||t; low.style.top=(bx.getBoundingClientRect().top-46)+'px'; } }
+  var msgsEl=document.getElementById('msgs');
+  function place(){ var h=document.querySelector('header'); if(!h)return; var r=h.getBoundingClientRect(); lt.style.top=(r.bottom-3)+'px'; gf.style.top=(r.bottom-19)+'px'; top.style.top=(r.bottom-13)+'px'; var t=document.getElementById('in'); if(t){ var bx=t.closest('.bx')||t; low.style.top=(bx.getBoundingClientRect().top-46)+'px'; }
+    if(msgsEl){ var mr=msgsEl.getBoundingClientRect(); sb.style.top=mr.top+'px'; sb.style.left=mr.left+'px'; sb.style.width=mr.width+'px'; sb.style.height=mr.height+'px'; } }
   document.body.appendChild(f);
   setInterval(place,500); place();
+  /* chat ko scroll karne par barf ko halka sa "dhakka" lagta ha, phir wapas theher jati ha (physics jaisa asar) */
+  var vy=0, off=0, raf=null, lastTop=msgsEl?msgsEl.scrollTop:0;
+  function tick(){ off+=vy; vy*=.85; off*=.9; sb.style.transform='translateY('+off+'px)'; if(Math.abs(vy)>.05||Math.abs(off)>.1){ raf=requestAnimationFrame(tick); } else raf=null; }
+  if(msgsEl)msgsEl.addEventListener('scroll',function(){ var dt=msgsEl.scrollTop-lastTop; lastTop=msgsEl.scrollTop; vy+=dt*.25; if(!raf)raf=requestAnimationFrame(tick); },{passive:true});
   /* sirf chat screen par: mail ya lock screen par nahi */
   function only(){ var c=document.getElementById('chat'); var on=c&&c.style.display==='flex'&&!mailOpen(); f.style.display=on?'':'none'; document.body.classList.toggle('ny',!!on); }
   only(); setInterval(only,500);
